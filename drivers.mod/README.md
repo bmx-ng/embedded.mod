@@ -49,6 +49,7 @@ application configuration.
 | `Embedded.Drivers.Displays.ST7735` | SPI | RGB565 | Configurable window and 128x160 preset |
 | `Embedded.Drivers.Displays.ST7789` | SPI | RGB565 | Configurable window and 240x320 preset |
 | `Embedded.Drivers.Displays.ST7796` | SPI | RGB565 | Configurable window and 320x480 preset |
+| `Embedded.Drivers.Displays.ST77916` | QSPI | RGB565 | HD18004C18 360x360 round-panel preset |
 | `Embedded.Drivers.Displays.ILI9341` | SPI | RGB565 | 240x320 panel |
 
 All concrete drivers implement `TDisplay`, so Graphics2D and UI code remains
@@ -297,6 +298,51 @@ Graphics2D bitmap fonts.
 
 The ESP32-C6-N4 diagnostic and animation examples are in
 [`tests/hardware/display`](../tests/hardware/display).
+
+### ST77916 QSPI colour displays
+
+`Embedded.Drivers.Displays.ST77916` separates the panel initialization and
+geometry from the controller driver. The HD18004C18 preset is verified on
+ESP32-C6-N4 with a 360x360 round panel. Other ST77916 panels may require
+different initialization data even at the same resolution.
+
+```blitzmax
+Local config:TST77916Config = TST77916Config.HD18004C18()
+Local bus:TQSPIBus = QSPIOpen(0, 18, 19, 23, 2, 3, 22, config.recommendedBusHz)
+Local display:TST77916Display = TST77916Display.Create(bus, config, 20)
+If Not display Or Not display.Initialize() Then RuntimeError "ST77916 setup failed"
+```
+
+The shared `TDisplayPanelConfig` holds dimensions, RAM offsets, orientation,
+inversion, suggested bus speed and an ordered array of `TDisplayInitCommand`
+values. Controller-specific types can extend it. Developers may change a
+preset before creating the display or provide a complete custom configuration.
+
+The QSPI transport uses ESP32 hardware SPI or Pico PIO/DMA. The driver
+converts RGB565 into wire byte order in bounded strips, so it does not
+allocate a second full framebuffer. A 360x360 frame takes 259,200 bytes;
+the examples use a 320 KiB managed heap. Colour-band readback and the
+Graphics2D animation have been verified on both ESP32-C6-N4 and Pico 2 W.
+The four Pico data pins must be consecutive.
+
+| Signal | ESP32-C6-N4 | Pico 2 W |
+| --- | --- | --- |
+| SCL | GPIO18 | GP14 |
+| IO0 | GPIO19 | GP16 |
+| IO1 | GPIO23 | GP17 |
+| IO2 | GPIO2 | GP18 |
+| IO3 | GPIO3 | GP19 |
+| CS | GPIO22 | GP15 |
+| RST | GPIO20 | GP20 |
+
+Power and backlight wiring depend on the module. TE is optional and the
+current presentation path does not wait for it.
+
+See the [QSPI bring-up diagnostic](../tests/hardware/display/st77916_qspi_bringup.bmx)
+and [Graphics2D animation](../tests/hardware/display/st77916_graphics2d_demo.bmx).
+The ST77916 `ReadRegister()` method can verify the controller settings
+and inspect its display RAM. A repeated missing bit in each QSPI nibble
+is a useful indication of a disconnected data line.
 
 ## Touch input
 
