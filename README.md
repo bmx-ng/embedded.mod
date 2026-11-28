@@ -93,6 +93,7 @@ and other capabilities that do not share equivalent semantics.
 | [`Embedded.Drivers.Displays.ST7796`](drivers.mod/README.md#st7796-spi-colour-displays) | Configurable SPI ST7796 320x480 colour TFT driver with RGB565 and dirty-region presentation |
 | [`Embedded.Drivers.Displays.ST77916`](drivers.mod/README.md#st77916-qspi-colour-displays) | QSPI RGB565 colour TFT driver with selectable panel initialization and HD18004C18 360x360 preset |
 | [`Embedded.Drivers.Displays.ILI9341`](drivers.mod/README.md#ili9341-spi-colour-displays) | Portable SPI ILI9341 240x320 colour TFT driver with RGB565 presentation |
+| [`Embedded.Drivers.Displays.GC9A01`](drivers.mod/README.md#gc9a01-and-gc9a01a-spi-round-displays) | SPI RGB565 colour TFT driver with configurable round 240x240 panel preset |
 | [`Embedded.Drivers.Touch`](drivers.mod/README.md#touch-input) | Controller-neutral multitouch polling translated to standard `BRL.Event` touch events |
 | [`Embedded.Graphics2D`](graphics2d.mod/README.md) | Optional Max2D-style stateful drawing facade over portable display buffers |
 | [`Embedded.Graphics2D.Sprite`](graphics2d.mod/README.md#sprite-sheets-and-animation) | Flash-resident sprite sheets, atlas metadata, and deterministic animation playback |

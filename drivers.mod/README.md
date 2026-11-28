@@ -51,6 +51,7 @@ application configuration.
 | `Embedded.Drivers.Displays.ST7796` | SPI | RGB565 | Configurable window and 320x480 preset |
 | `Embedded.Drivers.Displays.ST77916` | QSPI | RGB565 | HD18004C18 360x360 round-panel preset |
 | `Embedded.Drivers.Displays.ILI9341` | SPI | RGB565 | 240x320 panel |
+| `Embedded.Drivers.Displays.GC9A01` | SPI | RGB565 | Round 240x240 panel preset |
 
 All concrete drivers implement `TDisplay`, so Graphics2D and UI code remains
 independent of the controller. Controller modules are linked only when imported.
@@ -343,6 +344,27 @@ and [Graphics2D animation](../tests/hardware/display/st77916_graphics2d_demo.bmx
 The ST77916 `ReadRegister()` method can verify the controller settings
 and inspect its display RAM. A repeated missing bit in each QSPI nibble
 is a useful indication of a disconnected data line.
+
+### GC9A01 and GC9A01A SPI round displays
+
+`Embedded.Drivers.Displays.GC9A01` accepts RGB565 rasters and dirty regions
+with a configurable initialization sequence. `TGC9A01Config.Round240x240()`
+supplies the panel geometry, RGB/BGR and scan direction, display inversion
+and suggested 16 MHz SPI clock verified on the ESP32-C6-N4. A full
+framebuffer uses 115,200 bytes; the examples reserve a 160 KiB managed heap.
+
+| Signal | ESP32-C6-N4 | Pico 2 W |
+| --- | --- | --- |
+| SCL | GPIO18 | GP18 |
+| SDA | GPIO19 | GP19 |
+| CS | GPIO22 | GP17 |
+| DC | GPIO21 | GP16 |
+| RST | GPIO20 | GP20 |
+
+The [static diagnostic](../tests/hardware/display/gc9a01_spi_bringup.bmx)
+and [Graphics2D animation](../tests/hardware/display/gc9a01_graphics2d_demo.bmx)
+have been visually verified on ESP32-C6-N4; Pico hardware validation is
+pending.
 
 ## Touch input
 
