@@ -52,6 +52,7 @@ application configuration.
 | `Embedded.Drivers.Displays.ST77916` | QSPI | RGB565 | HD18004C18 360x360 round-panel preset |
 | `Embedded.Drivers.Displays.ILI9341` | SPI | RGB565 | 240x320 panel |
 | `Embedded.Drivers.Displays.GC9A01` | SPI | RGB565 | Round 240x240 panel preset |
+| `Embedded.Drivers.Displays.JD9853` | SPI | RGB565 | 240x296 panel preset |
 
 All concrete drivers implement `TDisplay`, so Graphics2D and UI code remains
 independent of the controller. Controller modules are linked only when imported.
@@ -365,6 +366,21 @@ The [static diagnostic](../tests/hardware/display/gc9a01_spi_bringup.bmx)
 and [Graphics2D animation](../tests/hardware/display/gc9a01_graphics2d_demo.bmx)
 have been visually verified on ESP32-C6-N4; Pico hardware validation is
 pending.
+
+### JD9853 SPI colour displays
+
+`Embedded.Drivers.Displays.JD9853` supports the shared panel configuration
+API. `TJD9853Config.Panel240x296()` configures the verified 240x296 panel
+with a zero RAM offset, normal output, RGB order, and 16 MHz SPI. The
+controller has 240x320 display RAM, so other panels may need different
+offsets and initialization commands.
+
+A full RGB565 framebuffer uses 142,080 bytes. The examples use a 192 KiB
+managed heap and the same SPI wiring as the GC9A01 examples. The rounded
+physical corners can clip corner pixels, so inset UI elements for this panel.
+The [static diagnostic](../tests/hardware/display/jd9853_spi_bringup.bmx)
+and [Graphics2D animation](../tests/hardware/display/jd9853_graphics2d_demo.bmx)
+have been visually verified on ESP32-C6-N4.
 
 ## Touch input
 
