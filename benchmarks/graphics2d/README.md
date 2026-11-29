@@ -303,3 +303,11 @@ queued DMA, conflicting operations during a pending write, single completion,
 and close with a transfer pending. Readback, collection between workloads
 and queue checks were outside the timings.
 [Raw board results](results/baguette_s3_st77916_dma_2026-11-29.log).
+
+### Baguette S3 clock sweep
+
+The [clock sweep results](results/baguette_s3_st77916_clock_2026-11-29.md)
+compare one and two 36-row draw buffers at eleven requested QSPI clocks with
+both wire staging sizes. Each workload has two panel readbacks. A separate
+RGB565 pattern test checks every pixel and distinguishes fast-write integrity
+from same-speed readback on this wiring.

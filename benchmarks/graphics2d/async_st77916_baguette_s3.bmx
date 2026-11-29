@@ -2,30 +2,7 @@ SuperStrict
 Framework BRL.StandardIO
 Import "partial_ui_benchmark_core.bmx"
 
-' Sample panel memory after timing. Include points on both sides of strip boundaries.
-Function SamplePanel:UInt(panel:TST77916Display, bus:TQSPIBus)
-	Local hash:UInt = $811c9dc5
-	Local columns:Byte[4], rows:Byte[4], pixel:Byte[4]
-	For Local y:Int = 0 Until 360
-		If y Mod 36 > 1 And y Mod 36 < 34 And y Mod 7 Then Continue
-		For Local x:Int = 11 Until 360 Step 23
-			columns[0] = Byte(x Shr 8)
-			columns[1] = Byte(x)
-			columns[2] = columns[0]
-			columns[3] = columns[1]
-			rows[0] = Byte(y Shr 8)
-			rows[1] = Byte(y)
-			rows[2] = rows[0]
-			rows[3] = rows[1]
-			If Not bus.Write($02, $2a00, Varptr columns[0], 4, False) Or ..
-					Not bus.Write($02, $2b00, Varptr rows[0], 4, False) Or ..
-					Not panel.ReadRegister($2e, Varptr pixel[0], 2) Then RuntimeError "Panel sampling failed"
-			hash = (hash ~ UInt(pixel[0])) * 16777619
-			hash = (hash ~ UInt(pixel[1])) * 16777619
-		Next
-	Next
-	Return hash
-End Function
+Import "baguette_panel_sample.bmx"
 
 Function CheckQueue(panel:TST77916Display, bus:TQSPIBus)
 	Local payload:Byte[] = [Byte($f8), Byte(0)]
@@ -60,7 +37,8 @@ Function RunCase(staging:Int, buffers:Int, reference:UInt[], baseline:Int)
 		Else
 			MeasureUI(panel, 10, workload = 2, Null, buffers)
 		End If
-		Local hash:UInt = SamplePanel(panel, bus)
+		Local hash:UInt
+		If Not ReadPanelSample(bus, hash) Then RuntimeError "Panel sampling failed"
 		Print "GRAM,workload=" + workload + ",hash=" + hash
 		If baseline Then
 			reference[workload] = hash
