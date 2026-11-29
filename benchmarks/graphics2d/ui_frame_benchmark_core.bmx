@@ -8,6 +8,7 @@ Import Embedded.Drivers.Display
 Import Embedded.Drivers.Display.Fonts.Spleen.Size5x8
 Import Embedded.Graphics2D
 Import Embedded.System.Time
+Import Embedded.Runtime.Memory
 Import Embedded.UI
 
 Const UIFrameBenchmarkSamples:Int = 7
@@ -40,6 +41,7 @@ Type TUIFrameBenchmark
 	Field linkState:TUIStatusIndicator
 	Field sensorState:TUIStatusIndicator
 	Field storageState:TUIStatusIndicator
+	Field collectBeforeFrame:Int
 	Field tickIndex:Int
 	Field pixelFormatName:String
 
@@ -200,6 +202,8 @@ Type TUIFrameBenchmark
 
 	Method ExecuteFrame(caseId:Int, prepareUs:ULong Var, renderUs:ULong Var, ..
 			presentUs:ULong Var, dirtyRegions:Int Var, dirtyPixels:Long Var)
+		' Drop prior serial-report temporaries outside the measured phases when requested.
+		If collectBeforeFrame Then CollectObjects()
 		Local started:ULong = MonotonicMicroseconds()
 		ApplyCase(caseId)
 		prepareUs = MonotonicMicroseconds() - started

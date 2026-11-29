@@ -414,3 +414,36 @@ reference hashes. Three patterns for each of two transfer limits gave
 All timed loops reported zero managed arena allocations. The capture also
 includes the two staged 40 MHz controls.
 [Raw timings and panel checks](results/baguette_s3_st77916_direct_dma_40_80mhz_2026-11-29.log).
+
+### Korvo-1 live and swapped RGB scanout
+
+Build `scanout_esp32_s31_korvo_1.bmx` for `esp32_s31_korvo_1` with
+`-r -heap-region psram -heap 512k`. The launcher runs the existing four
+presentation cases and ten retained-dashboard cases with one and then two
+driver-owned 800×480 RGB565 framebuffers in PSRAM. They occupy 768,000 and
+1,536,000 bytes respectively, excluding runtime and driver overhead. The panel
+uses the board preset's 18 MHz RGB pixel clock.
+
+Measured intervals over sixteen consecutive VSYNCs averaged
+28.25 ms (one buffer) and 28.25 ms (two buffers).
+The live framebuffer can be modified during scanout. The double-buffer path
+presents at a frame boundary and preserves dirty content for the next draw.
+The UI totals include prepare, render and present. Serial reporting and the
+benchmark delay between samples are outside those totals. This launcher also
+collects temporary objects before each UI frame, outside the timed phases. All values below
+are means in milliseconds over five presentation samples or seven UI samples.
+
+| Phase | Case | One live buffer | Two swapped buffers |
+| --- | --- | ---: | ---: |
+| present | full_frame | 0.18 | 31.77 |
+| present | center_32x32 | 0.26 | 14.12 |
+| ui_frame | single_status | 2.15 | 17.42 |
+| ui_frame | progress_bar | 4.17 | 15.59 |
+| ui_frame | dashboard_tick | 21.98 | 43.75 |
+| ui_frame | full_redraw | 25.51 | 56.68 |
+
+The presentation pattern matched the established checksum `1705702853`.
+Both modes ended with dashboard framebuffer checksum `3071686807`.
+These checks hash CPU-visible framebuffer memory. The VSYNC observations
+independently confirm that scanout was running.
+[All sample timings and checksums](results/esp32_s31_korvo_1_2026-11-29_scanout.log).
