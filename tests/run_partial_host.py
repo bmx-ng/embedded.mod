@@ -1,0 +1,32 @@
+"""Run the portable raster/UI equivalence fixture with the desktop BlitzMax runtime."""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+modules = ("drivers.mod/display.mod/display", "drivers.mod/display.mod/font.mod/font",
+           "drivers.mod/display.mod/image.mod/image", "graphics2d.mod/graphics2d", "ui.mod/ui",
+           "graphics2d.mod/partial.mod/partial", "ui.mod/partial.mod/partial")
+# A temporary namespace enables just the portable modules on desktop. The actual
+# BRL runtime and standard I/O must retain their normal desktop build conditions.
+with tempfile.TemporaryDirectory(prefix="rendertest", suffix=".mod", dir=root.parent) as namespace, \
+        tempfile.TemporaryDirectory() as work:
+    destination = Path(namespace)
+    prefix = destination.stem
+    for module in modules:
+        source = root / (module + ".bmx")
+        target = destination / source.relative_to(root)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        code = source.read_text().replace("Module Embedded.", f"Module {prefix}.")
+        code = code.replace("Import Embedded.", f"Import {prefix}.").replace("\n?embedded\n", "\n?\n")
+        target.write_text(code)
+        if (source.parent / "native").exists():
+            shutil.copytree(source.parent / "native", target.parent / "native")
+
+    fixture = Path(work) / "equivalence.bmx"
+    fixture.write_text((root / "tests/embedded_partial_equivalence.bmx").read_text()
+                       .replace("Import Embedded.", f"Import {prefix}."))
+    executable = Path(work) / "equivalence"
+    subprocess.run([root.parents[1] / "bin/bmk", "makeapp", "-r", "-o", executable, fixture], check=True)
+    subprocess.run([executable], check=True)

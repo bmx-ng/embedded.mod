@@ -6476,18 +6476,24 @@ Type TUIContext
 			theme:TUITheme = Null)
 		If Not frame Then Return Null
 		Local result:TUIContext = New TUIContext
-		result.display = display
-		result.frame = frame
-		result.graphics = TEmbedded2DContext.Create(frame, display)
-		result.graphics.SetDirtyTracking(True)
-		If theme Then result.themeValue = theme Else result.themeValue = TUITheme.Dark()
-		result.rootWidget = New TUIColumn
-		result.rootWidget._Attach(result, Null)
-		result.rootWidget.uiStyle = result.themeValue.screen
-		result.rootWidget.drawBackground = True
-		result.InvalidateAll()
+		result.Initialize(TEmbedded2DContext.Create(frame, display), display, theme)
 		Return result
 	End Function
+
+	Method Initialize(context:TEmbedded2DContext, output:TDisplay, theme:TUITheme)
+		display = output
+		graphics = context
+		frame = context.RenderTarget()
+		graphics.SetDirtyTracking(True)
+		If theme Then themeValue = theme Else themeValue = TUITheme.Dark()
+		rootWidget = New TUIColumn
+		rootWidget._Attach(Self, Null)
+		rootWidget.uiStyle = themeValue.screen
+		rootWidget.drawBackground = True
+		InvalidateAll()
+	End Method
+
+	Public
 
 	Rem
 	bbdoc: Creates a display-only UI context over an existing framebuffer.
@@ -6814,15 +6820,15 @@ overlay and the previous focused widget is retained for dismissal.
 		widget._Attach(Self, Null)
 		Local preferredWidth:Int
 		Local preferredHeight:Int
-		widget.PreferredSize(frame.Width(), frame.Height(), preferredWidth, preferredHeight)
+		widget.PreferredSize(graphics.ScreenWidth(), graphics.ScreenHeight(), preferredWidth, preferredHeight)
 		If width < 0 Then width = preferredWidth
 		If height < 0 Then height = preferredHeight
 		If width < 1 Then width = 1
 		If height < 1 Then height = 1
-		If width > frame.Width() Then width = frame.Width()
-		If height > frame.Height() Then height = frame.Height()
-		If x + width > frame.Width() Then x = frame.Width() - width
-		If y + height > frame.Height() Then y = frame.Height() - height
+		If width > graphics.ScreenWidth() Then width = graphics.ScreenWidth()
+		If height > graphics.ScreenHeight() Then height = graphics.ScreenHeight()
+		If x + width > graphics.ScreenWidth() Then x = graphics.ScreenWidth() - width
+		If y + height > graphics.ScreenHeight() Then y = graphics.ScreenHeight() - height
 		If x < 0 Then x = 0
 		If y < 0 Then y = 0
 		overlayPreviousFocus = focusedWidget
@@ -7024,8 +7030,8 @@ EVENT_UIFOCUSCHANGED is emitted with the previous widget in `extra`.
 		invalidCount = 1
 		invalidX0[0] = 0
 		invalidY0[0] = 0
-		invalidX1[0] = frame.Width()
-		invalidY1[0] = frame.Height()
+		invalidX1[0] = graphics.ScreenWidth()
+		invalidY1[0] = graphics.ScreenHeight()
 	End Method
 
 	Rem
@@ -7043,8 +7049,8 @@ single full-frame invalidation.
 		Local y1:Int = y + height
 		If x < 0 Then x = 0
 		If y < 0 Then y = 0
-		If x1 > frame.Width() Then x1 = frame.Width()
-		If y1 > frame.Height() Then y1 = frame.Height()
+		If x1 > graphics.ScreenWidth() Then x1 = graphics.ScreenWidth()
+		If y1 > graphics.ScreenHeight() Then y1 = graphics.ScreenHeight()
 		If x >= x1 Or y >= y1 Then Return
 		Local index:Int
 		While index < invalidCount
@@ -7108,11 +7114,7 @@ Present for the normal render-and-submit path.
 			Local height:Int = invalidY1[index] - y
 			graphics.PushState()
 			graphics.SetViewport(x, y, width, height)
-			_DrawWidget(rootWidget, x, y, width, height)
-			If overlayWidget Then _DrawWidget(overlayWidget, x, y, width, height)
-			For Local toast:TUIToast = EachIn visibleToasts
-				_DrawWidget(toast, x, y, width, height)
-			Next
+			DrawScene(graphics, x, y, width, height)
 			graphics.PopState()
 		Next
 		graphics.SetDirtyTracking(True)
@@ -7122,6 +7124,14 @@ Present for the normal render-and-submit path.
 		Next
 		invalidCount = 0
 		Return True
+	End Method
+
+	Method DrawScene(context:TEmbedded2DContext, x:Int, y:Int, width:Int, height:Int)
+		_DrawWidget(rootWidget, x, y, width, height)
+		If overlayWidget Then _DrawWidget(overlayWidget, x, y, width, height)
+		For Local toast:TUIToast = EachIn visibleToasts
+			_DrawWidget(toast, x, y, width, height)
+		Next
 	End Method
 
 	Rem
@@ -7146,6 +7156,10 @@ Graphics2D dirty-region presentation when a display is attached.
 			If layoutPending Then Layout()
 			If restore And _CanFocus(restore) Then SetFocus(restore) Else ClearFocus()
 		End If
+		Return SubmitDamage()
+	End Method
+
+	Method SubmitDamage:Int()
 		Render()
 		If display And graphics.DirtyRegionCount() > 0 Then Return graphics.PresentDirty(display)
 		Return True
@@ -7208,16 +7222,16 @@ Graphics2D dirty-region presentation when a display is attached.
 pixels. Stacks grow inward from their configured edge or around the center.
 	End Rem
 	Method _LayoutToasts()
-		Local maximumWidth:Int = Min(Max(frame.Width() - toastMargin * 2, 1), 420)
+		Local maximumWidth:Int = Min(Max(graphics.ScreenWidth() - toastMargin * 2, 1), 420)
 		For Local toast:TUIToast = EachIn visibleToasts
 			InvalidateRect(toast.X(), toast.Y(), toast.Width(), toast.Height())
 			Local width:Int
 			Local height:Int
-			toast.PreferredSize(maximumWidth, frame.Height() - toastMargin * 2, width, height)
+			toast.PreferredSize(maximumWidth, graphics.ScreenHeight() - toastMargin * 2, width, height)
 			If width > maximumWidth Then width = maximumWidth
 			If width < 1 Then width = 1
-			toast.PreferredSize(width, frame.Height() - toastMargin * 2, width, height)
-			If height > frame.Height() - toastMargin * 2 Then height = frame.Height() - toastMargin * 2
+			toast.PreferredSize(width, graphics.ScreenHeight() - toastMargin * 2, width, height)
+			If height > graphics.ScreenHeight() - toastMargin * 2 Then height = graphics.ScreenHeight() - toastMargin * 2
 			If height < 1 Then height = 1
 			toast._SetBounds(0, 0, width, height)
 		Next
@@ -7230,9 +7244,9 @@ pixels. Stacks grow inward from their configured edge or around the center.
 				Case 0
 					x = toastMargin
 				Case 1
-					x = (frame.Width() - toast.Width()) / 2
+					x = (graphics.ScreenWidth() - toast.Width()) / 2
 				Case 2
-					x = frame.Width() - toastMargin - toast.Width()
+					x = graphics.ScreenWidth() - toastMargin - toast.Width()
 			End Select
 			Local stackHeight:Int = toast.Height()
 			For Local later:Int = index + 1 Until visibleToasts.Length
@@ -7249,9 +7263,9 @@ pixels. Stacks grow inward from their configured edge or around the center.
 						If visibleToasts[earlier].Placement() = placement Then ..
 							totalHeight :+ toastGap + visibleToasts[earlier].Height()
 					Next
-					y = (frame.Height() - totalHeight) / 2 + stackHeight - toast.Height()
+					y = (graphics.ScreenHeight() - totalHeight) / 2 + stackHeight - toast.Height()
 				Case 2
-					y = frame.Height() - toastMargin - stackHeight
+					y = graphics.ScreenHeight() - toastMargin - stackHeight
 			End Select
 			toast._SetBounds(x, y, toast.Width(), toast.Height())
 			toast._LayoutChildren()
@@ -7539,5 +7553,4 @@ inside the active overlay when one is present.
 			widget.Y() < y + height And widget.Y() + widget.Height() > y
 	End Method
 End Type
-
 ?

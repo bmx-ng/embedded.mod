@@ -1890,6 +1890,7 @@ Type TEmbedded2DContext Final
 			transformXX, transformXY, transformYX, transformYY, transformTX, transformTY)
 	End Method
 
+	Public
 	Method ScreenToPhysical(screenX:Int, screenY:Int, physicalX:Int Var, physicalY:Int Var)
 		If Not target Then
 			physicalX = screenX
@@ -1934,6 +1935,7 @@ Type TEmbedded2DContext Final
 		End Select
 	End Method
 
+	Private
 	Method ResetRootTransform()
 		transformXX = 1
 		transformXY = 0

@@ -93,3 +93,34 @@ The current [LVGL display setup](https://lvgl.io/docs/open/9.5/main-modules/disp
 and [display API](https://github.com/lvgl/lvgl/blob/master/include/lvgl/display/lv_display.h)
 still distinguish partial rendering from full/direct modes and require an
 explicit flush-ready signal before a draw buffer can be reused.
+
+## Single strip replay and retained UI
+
+Construct a TPartial2DRenderer with a physical row count. Its managed pixel
+storage is the display's minimum row stride times that count. BufferBytes()
+reports this storage, excluding the context, driver staging and panel memory.
+PresentRegion() accepts root screen coordinates in the display orientation.
+The callback receives the logical bounds intersecting each physical strip and
+starts with zeroed scratch storage. Draw the background and scene in painter
+order. All callbacks for a frame must see the same application state. Balance
+views and saved states, and use the supplied context for drawing only.
+
+For a retained UI the constructor and frame loop are:
+
+```blitzmax
+Import Embedded.UI.Partial
+Local ui:TUIContext = TPartialUIContext.CreatePartial(display, 16)
+If Not ui Then RuntimeError "Partial presentation unavailable"
+ui.Root().Label("Ready")
+Local result:Int = ui.Present()
+```
+
+Present() advances input and timers once, lays out the scene, then paints and
+submits its damage. A transfer error retains all damage for retry. Render()
+alone returns False on a partial context because it has no persistent frame.
+The public frame adapter has no addressable full-screen pixel storage.
+RGB565 at 240 by 320 with 16 rows uses 7,680 bytes of draw storage.
+
+Run `python3 tests/run_partial_host.py` with the desktop BlitzMax SDK to
+compare assembled strips against full raster output under all four
+orientations. The same fixture can be built directly for embedded targets.
