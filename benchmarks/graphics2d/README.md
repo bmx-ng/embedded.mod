@@ -896,3 +896,29 @@ the two 40 MHz dual-buffer Graphics2D passes took 24.58 and 18.96 ms,
 including 8.57 and 6.20 ms in the drawing callback. The difference
 between their totals exceeds the mean difference between clocks.
 [USB capture](results/pico2_w_st77916_direct_dma_clock_limit_2026-11-29.log).
+
+### Retained labelled gauge
+
+The 97×79 RGB565 gauge uses ten command slots: one background, two arcs,
+five lines (ticks, needle and accent) and two bitmap labels. The unit label
+has its own rotated, clipped view. Run `python3 tests/run_partial_host.py`
+from the embedded module to compare immediate drawing against full-buffer
+and seven-row strip replay pixel by pixel at four orientations. A separate
+damaged region cuts through the gauge. The fixture also checks capacity,
+slot reuse and allocations during the timed loops.
+
+Release build on macOS arm64, mean microseconds per complete gauge over
+4,000 frames at orientation zero. Strip timing includes strip clears and
+the mock display copying each result into an assembled frame in RAM.
+
+| Path | Immediate | Retained |
+| --- | ---: | ---: |
+| Full RGB565 buffer | 13.50 | 13.75 |
+| Seven-row strips | 105.00 | 69.75 |
+
+Creating the ten-slot list consumed 1,744 managed allocation bytes on this
+host, measured across list creation with the font already loaded. The count
+includes the list, slot array and preallocated commands. Raster buffers and
+referenced assets are separate. All four timed loops allocated zero managed
+bytes. Desktop timing uses a millisecond clock over the entire loop.
+[Captured results](results/retained_gauge_macos_arm64_2026-11-29.log).

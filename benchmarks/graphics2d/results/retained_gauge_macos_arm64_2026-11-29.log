@@ -1,0 +1,7 @@
+Partial rendering equivalence: PASS
+GAUGE,slots=10,storage_bytes=1744
+GAUGE,mode=immediate,strip=0,frames=4000,elapsed_us=54000
+GAUGE,mode=immediate,strip=1,frames=4000,elapsed_us=420000
+GAUGE,mode=retained,strip=0,frames=4000,elapsed_us=55000
+GAUGE,mode=retained,strip=1,frames=4000,elapsed_us=279000
+Retained gauge: PASS

@@ -147,20 +147,43 @@ shifter before releasing chip select. Close drains an outstanding write.
 ESP32 also supports queued quad writes. Direct RGB565BE mode is a separate
 display option which removes the staging array.
 
-## Retained rectangle and sprite commands
+## Retained drawing commands
 
 Import Embedded.Graphics2D.Commands and construct TEmbeddedDrawList with a
 fixed command capacity. AddRect() records an opaque solid in root logical
 coordinates. AddSprite() records a sheet, frame index, handle location, tint,
 flip flags, opacity and key. Check each append result before presenting the
 list. A failed append preserves all previous entries. Clear() drops retained
-sheet references and reuses the same slots. Callers retain any external image
-bytes for as long as the list refers to them. Use the ordinary replay callback
-for arbitrary drawing state, nested views, text and custom primitives.
+sheet, font and string references and reuses the same slots. Callers keep
+externally backed font and image bytes valid until the list is cleared.
 
-DrawScene() skips entries outside the current strip and begins at the last
-opaque rectangle which covers the entire requested area. Sprites never count
-as opaque cover. Remaining commands execute in insertion order.
+AddText(), AddLine() and AddArc() accept a recording context followed by the
+ordinary drawing arguments. They capture colour, origin, composed quarter-turn
+view and effective viewport at append time. Text also retains its font, string
+and scale. The recording context can come from renderer.Graphics() and does
+not require a separate full framebuffer. Finish any views before presenting.
+
+```blitzmax
+Local list:TEmbeddedDrawList = TEmbeddedDrawList.Create(4)
+Local g:TEmbedded2DContext = renderer.Graphics()
+g.SetFont(Spleen5x8Font())
+g.SetColorValue($20d090)
+If Not list.AddRect(0, 0, g.Width(), g.Height(), $172437) Then RuntimeError "Background capacity"
+If Not list.AddArc(g, 32, 32, 26, 145, 178, 3) Then RuntimeError "Arc capacity"
+g.SetColorValue($ffffff)
+If Not list.AddLine(g, 32, 32, 50, 15) Then RuntimeError "Needle capacity"
+If Not list.AddText(g, "72 kPa", 18, 38) Then RuntimeError "Label capacity"
+Local result:Int = renderer.PresentRegion(list, 0, 0, g.Width(), g.Height())
+```
+
+Replay on a root context at drawing rotation zero with one free view-stack
+slot. The list collapses nested recording views into one replay view per
+stateful primitive. The strip renderer preserves the original logical clip
+and limits writes through the backing strip. This keeps diagonal lines on
+the same pixels when damage crosses the middle of the line. Bounds cull
+commands outside a strip. Only an opaque rectangle or gradient covering the
+whole requested area can discard earlier commands. Other commands retain
+insertion order.
 
 ## Dirty region costs and acceleration
 

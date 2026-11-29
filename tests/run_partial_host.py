@@ -1,4 +1,4 @@
-"""Run the portable raster/UI equivalence fixture with the desktop BlitzMax runtime."""
+"""Run the portable raster/UI and retained-gauge equivalence fixtures with the desktop BlitzMax runtime."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -28,9 +28,10 @@ with tempfile.TemporaryDirectory(prefix="rendertest", suffix=".mod", dir=root.pa
         if (source.parent / "native").exists():
             shutil.copytree(source.parent / "native", target.parent / "native")
 
-    fixture = Path(work) / "equivalence.bmx"
-    fixture.write_text((root / "tests/embedded_partial_equivalence.bmx").read_text()
-                       .replace("Import Embedded.", f"Import {prefix}."))
-    executable = Path(work) / "equivalence"
-    subprocess.run([root.parents[1] / "bin/bmk", "makeapp", "-r", "-o", executable, fixture], check=True)
-    subprocess.run([executable], check=True)
+    for source in ("tests/embedded_partial_equivalence.bmx", "benchmarks/graphics2d/retained_gauge.bmx"):
+        fixture = Path(work) / Path(source).name
+        fixture.write_text((root / source).read_text()
+                           .replace("Import Embedded.", f"Import {prefix}."))
+        executable = fixture.with_suffix("")
+        subprocess.run([root.parents[1] / "bin/bmk", "makeapp", "-r", "-o", executable, fixture], check=True)
+        subprocess.run([executable], check=True)

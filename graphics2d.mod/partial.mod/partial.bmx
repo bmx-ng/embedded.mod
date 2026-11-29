@@ -103,6 +103,14 @@ Interface IEmbedded2DScene
 End Interface
 
 Rem
+bbdoc: A scene that reconstructs pixels using its original logical clipping state.
+about: DrawScene receives the strip bounds for culling. The physical strip limits
+writes, so requested damage need not change line endpoints or their raster phase.
+End Rem
+Interface IEmbedded2DClippedScene
+End Interface
+
+Rem
 bbdoc: Presents replayable Graphics2D scenes through one reusable strip.
 End Rem
 Type TPartial2DRenderer Final
@@ -201,6 +209,7 @@ Type TPartial2DRenderer Final
 		End If
 		Local result:Int = True
 		Local pending:Int
+		Local originalClip:Int = IEmbedded2DClippedScene(scene) <> Null
 		presenting = True
 		For Local row:Int = firstRow To lastRow Step canvas.strip.Height()
 			canvas.top = row
@@ -217,7 +226,7 @@ Type TPartial2DRenderer Final
 				result = DisplayErrorInvalidArgument
 				Exit
 			End If
-			context.SetViewport(x, y, width, height)
+			If Not originalClip Then context.SetViewport(x, y, width, height)
 			Local rows:Int = Min(canvas.strip.Height(), lastRow - row + 1)
 			Local sx0:Int, sy0:Int, sx1:Int, sy1:Int
 			context.PhysicalToScreen(canvas.left, row, sx0, sy0)
