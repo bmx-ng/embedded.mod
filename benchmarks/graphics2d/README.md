@@ -871,3 +871,28 @@ RGB565 pixels. Panel reads followed the timed loops, which each reported
 zero managed arena allocations. The capture includes the preceding staged
 4 MHz and 16 MHz controls.
 [USB capture](results/pico2_w_st77916_direct_dma_40mhz_2026-11-29.log).
+
+### Pico 2 W direct DMA at the PIO clock ceiling
+
+The board reported a 150 MHz system clock. The current quad writer needs
+two PIO instructions per clock, giving a 75 MHz payload clock at divider
+one. The comparison kept the requested read clock at 4 MHz and used
+25,920-byte direct strips. Write-clock order was 40, 75, 75, 40 MHz.
+Both speeds received the same two full-panel patterns. All 518,400 RGB565
+pixel comparisons and all 24 workload sample hashes passed on this wiring.
+
+Mean milliseconds per update over 24 updates per cell, through DMA
+completion. Panel readback ran outside the timers.
+
+| Workload | One strip, 40 MHz | One strip, 75 MHz | Two strips, 40 MHz | Two strips, 75 MHz |
+| --- | ---: | ---: | ---: | ---: |
+| Graphics2D redraw | 30.99 | 27.20 | 21.77 | 24.20 |
+| Full UI redraw | 31.16 | 28.74 | 23.37 | 25.62 |
+| Progress update | 3.50 | 4.19 | 3.83 | 4.57 |
+
+Dual-buffer Graphics2D DMA wait averaged 2.08 ms at 40 MHz and 1.44 ms
+at 75 MHz. End-to-end timings also reflect variation in CPU rendering:
+the two 40 MHz dual-buffer Graphics2D passes took 24.58 and 18.96 ms,
+including 8.57 and 6.20 ms in the drawing callback. The difference
+between their totals exceeds the mean difference between clocks.
+[USB capture](results/pico2_w_st77916_direct_dma_clock_limit_2026-11-29.log).
