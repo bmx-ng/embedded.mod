@@ -789,3 +789,23 @@ two 800×480 PSRAM RGB565 buffers and one swap per update.
 All measured hashes matched the corresponding historical renderer controls;
 the before/after Embedded.UI and LVGL full-redraw replays passed.
 [Before trace](results/esp32_s31_korvo_1_2026-11-29_widget_damage_baseline.log) · [After trace](results/esp32_s31_korvo_1_2026-11-29_widget_damage_tight.log) · [Paired LVGL trace](results/esp32_s31_korvo_1_2026-11-29_widget_damage_compare.log).
+
+### Pico 2 W and ST77916 at 4 MHz
+
+The staged Pico PIO/DMA path ran the same 360×360 workloads with 36-row
+RGB565 strips. Each mean covers 12 updates and includes transfer completion.
+The draw buffers used 25,920 or 51,840 bytes, plus the common 4,092-byte
+driver staging array. Only the final transfer chunk per strip can overlap
+rendering. At full width the staging array holds five complete rows.
+
+| Mean ms per update | One strip | Two strips |
+| --- | ---: | ---: |
+| Graphics2D redraw | 164.63 | 164.35 |
+| Full UI redraw | 165.88 | 164.71 |
+| Progress bar update | 4.00 | 4.14 |
+
+The colour bands passed and all 129,600 pixels of a separate test pattern
+matched. Both buffer counts reproduced the Baguette panel sample hashes for
+all three workloads. All six timed loops reported zero managed arena
+allocations. The timing differences are under 1% for full redraws in this run.
+[USB capture](results/pico2_w_st77916_36_rows_2026-11-29.log).
