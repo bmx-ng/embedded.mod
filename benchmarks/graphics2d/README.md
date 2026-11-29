@@ -213,3 +213,14 @@ dedicated outline and fill cases so corner and centre costs remain visible.
 The initial S31 reference records 96 RGB565 outlines in 2,848 us and 48 fills
 in 2,265 us; their Mono1 equivalents take 236 us and 143 us respectively at
 the format-adjusted iteration counts.
+
+### ST77916 strip comparison
+
+Build `partial_st77916_pico.bmx` for Pico 2 W with the HD18004C18 panel and
+the QSPI wiring used in the ST77916 bring-up example. Each row reports twelve
+identical scene updates, first with a full raster, then with single and dual
+buffers at half, quarter, tenth and twentieth screen sizes. The draw-byte count
+excludes the shared 4,092-byte driver staging array. Payload bytes exclude
+window commands. Scene time covers callback execution. Total time includes
+all final waits, so subtracting scene time does not measure bus occupancy.
+Arena allocations are sampled before formatting the output.
