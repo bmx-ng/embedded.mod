@@ -344,3 +344,50 @@ loops recorded zero managed arena allocations.
 [Raw board measurements](results/baguette_s3_st77916_split_clock_2026-11-29.log).
 
 The [RGB565 staging profile](results/baguette_s3_st77916_rgb565_staging_2026-11-29.md) compares the original byte loop and native word copy on these same workloads.
+
+### Direct wire-order DMA on the Baguette S3
+
+Pass `True` as the fourth argument to `TST77916Display.Create()` to select
+`DisplayPixelFormatRGB565BE`. Both Graphics2D and retained UI still take
+ordinary RGB colors. The raster stores the most significant byte first, and
+the panel sends those bytes directly. The default driver uses native-order
+RGB565 and the staged transfer path.
+
+```blitzmax
+Local bus:TQSPIBus = QSPIOpen(0, 12, 13, 14, 16, 17, 15, 40000000, 25920, 4000000)
+Local panel:TST77916Display = TST77916Display.Create(bus, TST77916Config.HD18004C18(), 18, True)
+If Not panel Or Not panel.Initialize() Then RuntimeError "Display initialization failed"
+Local renderer:TPartial2DRenderer = TPartial2DRenderer.Create(panel, 36, 2)
+```
+
+Use DMA-accessible internal SRAM for the managed strips. The direct ESP32
+payload transactions require DMA-compatible source alignment and disable
+automatic DMA bounce buffers. The bus retains the submitted managed byte array
+until completion. The renderer draws into the spare strip during a queued
+transfer. External storage is supported by synchronous direct writes when
+its address meets the bus requirements. Queued direct writes use managed
+storage. On an unsuitable source the transfer reports failure.
+
+The split-clock benchmark now runs staged controls and direct DMA in one
+boot for each transfer limit. Mean milliseconds per frame, staged → direct,
+across twelve frames including the final DMA wait:
+
+| Max transfer bytes | 36-row buffers | Graphics2D | Full UI | Progress bar only |
+| ---: | ---: | ---: | ---: | ---: |
+| 4,092 | 1 | 40.52 → 31.53 | 41.06 → 31.19 | 4.13 → 3.55 |
+| 4,092 | 2 | 43.98 → 34.01 | 43.19 → 33.85 | 4.42 → 3.82 |
+| 25,920 | 1 | 32.58 → 23.87 | 33.19 → 23.69 | 3.85 → 3.24 |
+| 25,920 | 2 | 26.56 → 17.32 | 28.98 → 19.82 | 4.09 → 3.50 |
+
+The transfer limit sets the maximum pixel transaction size in both modes.
+Only the staged path reserves a pixel staging array of that size. With the
+25,920-byte limit, direct mode uses 25,920 bytes of raster storage for one
+strip and 51,840 for two. The corresponding staged totals are 51,840 and
+77,760 bytes. These figures exclude object headers, bus descriptors and UI
+state. Direct mode renders narrow damage with a compact row pitch. A padded
+source is transmitted one row at a time to avoid sending padding.
+
+All 24 final workload hashes matched the established panel readbacks. All
+twelve full RGB565 patterns passed (1,555,200 pixel comparisons, half in
+direct mode), and every timed loop reported zero managed arena allocations.
+[Raw timings and readbacks](results/baguette_s3_st77916_direct_dma_2026-11-29.log).

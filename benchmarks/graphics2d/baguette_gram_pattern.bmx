@@ -10,12 +10,14 @@ Function NextWord:UInt(state:UInt Var)
 End Function
 
 Function WritePattern(panel:TST77916Display, state:UInt)
-	Local strip:TDisplayBuffer = TDisplayBuffer.Create(360, 36, DisplayPixelFormatRGB565)
+	Local strip:TDisplayBuffer = TDisplayBuffer.Create(360, 36, panel.PreferredPixelFormat())
 	If Not strip Then RuntimeError "Pattern strip allocation"
 	For Local y:Int = 0 Until 360 Step 36
 		Local dst:Short Ptr = Short Ptr(strip.Pixels())
 		For Local i:Int = 0 Until 360 * 36
-			dst[i] = Short(NextWord(state))
+			Local value:UInt = NextWord(state)
+			If strip.Format() = DisplayPixelFormatRGB565BE Then value = (value Shr 8) | (value Shl 8)
+			dst[i] = Short(value)
 		Next
 		If panel.BeginLocalRegion(strip, 0, y, 360, 36) <= 0 Or panel.FinishLocalRegion() <= 0 Then RuntimeError "Pattern transfer"
 	Next
