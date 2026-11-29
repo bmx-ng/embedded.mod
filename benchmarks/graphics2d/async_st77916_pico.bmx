@@ -28,33 +28,42 @@ Function CheckBands(panel:TST77916Display, bus:TQSPIBus)
 	Print "BANDS,verified"
 End Function
 
-Delay 5000
-Local config:TST77916Config = TST77916Config.HD18004C18()
-Local bus:TQSPIBus = QSPIOpen(0, 14, 16, 17, 18, 19, 15, 4000000)
-If Not bus Then RuntimeError "QSPI open failed"
-Local panel:TST77916Display = TST77916Display.Create(bus, config, 20)
-If Not panel Or Not panel.Initialize() Then RuntimeError "Panel initialization failed"
-Local format:Byte
-If Not panel.ReadRegister($0c, Varptr format, 1) Or format <> $55 Then RuntimeError "Unexpected pixel format " + Int(format)
-CheckBands(panel, bus)
-WritePattern(panel, $13579b)
-Local errors:Int = CheckPattern(bus, $13579b)
-Print "PATTERN,pixels=129600,errors=" + errors
-If errors Then RuntimeError "Pattern readback"
-Local expected:UInt[] = [UInt(1378291903), UInt(1688846005), UInt(1688846005)]
-For Local buffers:Int = 1 To 2
-	For Local workload:Int = 0 Until 3
-		CollectObjects()
-		If workload = 0 Then
-			Measure(panel, 10, buffers)
-		Else
-			MeasureUI(panel, 10, workload = 2, Null, buffers)
-		End If
-		Local hash:UInt
-		If Not ReadPanelSample(bus, hash) Then RuntimeError "Panel sampling failed"
-		Print "GRAM,buffers=" + buffers + ",workload=" + workload + ",hash=" + hash
-		If hash <> expected[workload] Then RuntimeError "Panel sample mismatch"
+Function RunCase(writeHz:UInt, capacity:Int)
+	Print "CASE,write_hz=" + writeHz + ",read_hz=4000000,capacity=" + capacity
+	Local config:TST77916Config = TST77916Config.HD18004C18()
+	Local bus:TQSPIBus = QSPIOpen(0, 14, 16, 17, 18, 19, 15, writeHz, capacity, 4000000)
+	If Not bus Then RuntimeError "QSPI open failed"
+	Local panel:TST77916Display = TST77916Display.Create(bus, config, 20)
+	If Not panel Or Not panel.Initialize() Then RuntimeError "Panel initialization failed"
+	Local format:Byte
+	If Not panel.ReadRegister($0c, Varptr format, 1) Or format <> $55 Then RuntimeError "Unexpected pixel format " + Int(format)
+	CheckBands(panel, bus)
+	WritePattern(panel, $13579b)
+	Local errors:Int = CheckPattern(bus, $13579b)
+	Print "PATTERN,pixels=129600,errors=" + errors
+	If errors Then RuntimeError "Pattern readback"
+	Local expected:UInt[] = [UInt(1378291903), UInt(1688846005), UInt(1688846005)]
+	For Local buffers:Int = 1 To 2
+		For Local workload:Int = 0 Until 3
+			CollectObjects()
+			If workload = 0 Then
+				Measure(panel, 10, buffers)
+			Else
+				MeasureUI(panel, 10, workload = 2, Null, buffers)
+			End If
+			Local hash:UInt
+			If Not ReadPanelSample(bus, hash) Then RuntimeError "Panel sampling failed"
+			Print "GRAM,buffers=" + buffers + ",workload=" + workload + ",hash=" + hash
+			If hash <> expected[workload] Then RuntimeError "Panel sample mismatch"
+		Next
 	Next
+	bus.Close()
+End Function
+
+Delay 5000
+RunCase(4000000, 4092)
+For Local writeHz:UInt = EachIn [UInt(4000000), UInt(16000000), UInt(40000000)]
+	CollectObjects()
+	RunCase(writeHz, 25920)
 Next
-bus.Close()
 Print "PICO,done"
