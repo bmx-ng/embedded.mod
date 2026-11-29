@@ -748,3 +748,44 @@ All 473 main-component C compilation commands in both builds used -O2. Raw
 after the last LVGL sample come from its full-redraw verification replay.
 
 [Component samples](results/esp32_s31_korvo_1_2026-11-29_sw_cost_detail.log) · [Raster-only samples](results/esp32_s31_korvo_1_2026-11-29_sw_cost_light.log) · [Original firmware control](results/esp32_s31_korvo_1_2026-11-29_sw_cost_control.log).
+
+### Korvo-1 widget damage trace
+
+`damage_esp32_s31_korvo_1.bmx` runs the software-only direct dashboard at
+-O2 with the 4 KiB arc cache, then replays the same states, records the UI
+rectangles and forces a full redraw for each hash check. The LVGL comparison
+launcher also reports per-tick flush rectangles outside its timed interval.
+All areas below are submitted rectangle pixels, averaged over the seven tick
+samples. Rectangles were assigned to their respective dashboard widgets by
+screen position. The sums agree with the per-frame submission counters.
+
+| Widget | Embedded.UI before | Embedded.UI after | LVGL 9.3 |
+| --- | ---: | ---: | ---: |
+| Gauge | 49,456 | 29,744 | 6,875 |
+| Chart | 82,368 | 50,519 | 82,368 |
+| Progress bar | 11,968 | 2,206 | 8,944 |
+| Status × 3 | 24,300 | 24,300 | 17,388 |
+| **Total** | **168,092** | **106,769** | **115,575** |
+
+Originally each value setter dirtied the complete widget. LVGL refreshed
+smaller gauge and status regions while refreshing the entire chart.
+Embedded.UI now bounds the fixed-range chart damage by the old and new
+sample extrema, including evicted samples. Appending can move all existing
+points horizontally. Auto-ranging and out-of-range samples retain whole-widget
+invalidation. Gauge value damage covers the arc, ticks and all possible rows
+of numeric and suffix glyphs, avoiding the unused band down to the static
+caption. The rounded bar covers both the old and new moving ends, including
+both caps when the shorter width constrains the corner radius.
+
+In the dedicated before/after software-only trace, tick preparation averaged
+0.47 → 0.71 ms, render 15.14 → 12.01 ms, and total update 36.18 → 36.06 ms.
+The six dirty rectangles averaged 61,323 fewer pixels (36.5%). Full redraw
+remained 384,000 pixels (21.70 → 21.85 ms render). Both tick paths reached
+the same refresh boundary and the RGB driver preserved content after the swap.
+The fresh paired firmware measured 11.83 ms software render and 36.25 ms total
+for Embedded.UI versus 30.13 ms and 64.03 ms for LVGL. Each direct pass used
+two 800×480 PSRAM RGB565 buffers and one swap per update.
+
+All measured hashes matched the corresponding historical renderer controls;
+the before/after Embedded.UI and LVGL full-redraw replays passed.
+[Before trace](results/esp32_s31_korvo_1_2026-11-29_widget_damage_baseline.log) · [After trace](results/esp32_s31_korvo_1_2026-11-29_widget_damage_tight.log) · [Paired LVGL trace](results/esp32_s31_korvo_1_2026-11-29_widget_damage_compare.log).

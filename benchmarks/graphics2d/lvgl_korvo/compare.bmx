@@ -27,7 +27,7 @@ Function RecordBounds(widget:TUIWidget, bounds:Int[], index:Int Var)
 	Next
 End Function
 
-Function LVRun(panel:TESP32RGBDisplay, bounds:Int[], verify:Int, hashes:UInt[])
+Function LVRun(panel:TESP32RGBDisplay, bounds:Int[], verify:Int, hashes:UInt[], traceDamage:Int = False)
 	Local frame:TDisplayBuffer = panel.CreateBuffer()
 	Local names:String[] = ["single_status", "dashboard_tick", "full_redraw"]
 	Local xs:Int[64], ys:Int[64], ws:Int[64], hs:Int[64]
@@ -62,6 +62,11 @@ Function LVRun(panel:TESP32RGBDisplay, bounds:Int[], verify:Int, hashes:UInt[])
 				If hash <> hashes[slot] Then RuntimeError "LVGL incremental versus full redraw mismatch"
 			Else
 				hashes[slot] = hash
+				If traceDamage And c = 1 Then
+					For Local i:Int = 0 Until n
+						Print "LVRECT,sample=" + sample + ",x=" + xs[i] + ",y=" + ys[i] + ",w=" + ws[i] + ",h=" + hs[i]
+					Next
+				End If
 				Print "LVGL,case=" + names[c] + ",sample=" + sample + ",regions=" + n + ",pixels=" + pixels + ..
 					",render_us=" + (rendered-renderStart) + ",total_us=" + elapsed + ",swaps=1,hash=" + hash
 			End If
@@ -103,7 +108,7 @@ Else
 	Local bounds:Int[] = New Int[18*4], index:Int
 	RecordBounds(scene.ui.Root(), bounds, index)
 	If index <> 18 Then RuntimeError "Unexpected widget count"
-	LVRun(panel, bounds, False, hashes)
+	LVRun(panel, bounds, False, hashes, True)
 	LVRun(panel, bounds, True, hashes)
 	Print "LVGL,verified"
 End If
