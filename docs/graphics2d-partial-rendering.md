@@ -1,6 +1,6 @@
 # Partial rendering design
 
-## Current architecture
+## Full-buffer architecture
 
 `TDisplay.CreateBuffer()` allocates a full physical raster. `PresentPixels()`,
 `PresentRegion()` and `PresentRegions()` read that raster from its origin and
@@ -8,7 +8,7 @@ finish using it before returning. Graphics2D keeps immediate-mode pixels in
 the buffer and tracks up to eight dirty rectangles. Its view adapter maps
 logical coordinates through orientation and nested views to physical pixels.
 Embedded.UI retains widgets and can redraw clipped invalid rectangles, but
-currently draws all of them into a full framebuffer before presenting.
+the full-buffer context draws all of them into a full framebuffer before presenting.
 
 The SPI/QSPI colour controllers have display RAM and can retain previously
 flushed pixels. An RGB scanout controller instead needs continuously available
@@ -23,11 +23,11 @@ platform peripherals. The ESP32 RGB driver owns scanout/buffer-exchange
 behavior and must not claim region-local GRAM semantics without an explicit
 copy into its scanout storage.
 
-The portable SPI API currently exposes blocking writes. ESP32, nRF52 and
+At the start of this work the portable SPI API exposed blocking writes. ESP32, nRF52 and
 ESP8266 implement that entry point in target runtime code; Pico supplies its
-SPI implementation in its platform module. The portable QSPI API is also
+SPI implementation in its platform module. The original portable QSPI API was
 synchronous, although Pico's native implementation uses a PIO/DMA channel
-internally and ESP32's bus is DMA-enabled. Neither API currently exposes a
+internally and ESP32's bus is DMA-enabled. Neither original API exposed a
 completion token or a source-buffer lifetime contract for asynchronous
 presentation. Dual draw buffers therefore depend on a later transport change.
 
@@ -50,7 +50,7 @@ same contract, including error paths and orientation tests, before a renderer
 may use them. A caller should retain the full-buffer path when capability is
 absent.
 
-## Next tranches
+## Original implementation sequence
 
 1. Add a Graphics2D logical canvas independent of raster dimensions. Use a
    reusable, configurable strip or tile and a replayable render callback.
@@ -194,3 +194,49 @@ expands damage in physical coordinates, converts the enlarged area back to
 logical coordinates and requests all neighbouring pixels from the scene.
 Mono1 sources remain horizontal MSB-first rows. Only the driver converts
 them to vertical page bytes. Full-raster calls retain their original behavior.
+
+
+## Replaying immediate drawing
+
+```blitzmax
+Import Embedded.Graphics2D.Partial
+
+Type TScreen Implements IEmbedded2DScene
+	Field position:Int
+
+	Method DrawScene(g:TEmbedded2DContext, x:Int, y:Int, width:Int, height:Int)
+		g.SetClsColorValue($102030)
+		g.Cls()
+		g.SetColorValue($ffffff)
+		g.FillCircle(position, 40, 10)
+	End Method
+End Type
+```
+
+After initializing a supported display, create the renderer once and update
+the scene once per frame. A failed submission may have updated part of the
+display. Resubmit the same damage with the same scene state to repair it.
+
+```blitzmax
+Local renderer:TPartial2DRenderer = TPartial2DRenderer.Create(display, 16)
+If Not renderer Then RuntimeError "Partial presentation unavailable"
+Local scene:TScreen = New TScreen
+scene.position = 48
+Local result:Int = renderer.PresentRegion(scene, 0, 0, display.LogicalWidth(), display.LogicalHeight())
+```
+
+## Validation status
+
+The host equivalence fixture runs with portable BlitzMax modules and native
+software raster routines. It compares every assembled pixel against a full
+raster across four orientations, single and delayed-read dual buffers, Mono1
+and RGB565, odd dimensions, aligned page expansion, nested drawing, sprites,
+gradients, UI overlays and retry. Host tests do not exercise GPIO or DMA.
+The firmware fixture builds for pico, pico2_w, esp32s3_n16r8,
+promicro_nrf52840 and d1_mini_esp12f. The combined ST77916, ILI9341, JD9853
+and SSD1306 driver import check and the panel benchmark build for pico2_w.
+
+Board runs still need the physical panel model, connection and matching
+firmware profile. In particular the Pico ST77916 timing, driver error recovery
+and DMA completion have only build coverage on the target. No measured bus
+speedup, native peak memory or input-latency improvement is claimed.
