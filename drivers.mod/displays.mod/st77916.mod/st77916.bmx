@@ -14,6 +14,13 @@ Import Embedded.Drivers.Display.Panel
 Import Embedded.Hardware.QSPI
 Import Embedded.Hardware.GPIO
 Import Embedded.System.Time
+Import "native/rgb565_wire.c"
+
+Private
+Extern "C"
+	Function PackRGB565(dst:Byte Ptr, src:Byte Ptr, stride:Int, rowBytes:Int, rows:Int) = "bmx_st77916_pack_rgb565"
+End Extern
+Public
 
 Rem
 bbdoc: ST77916 panel-specific configuration.
@@ -195,23 +202,16 @@ Type TST77916Display Extends TDisplay
 		Local rowsPerTransfer:Int = transferBuffer.length / rowBytes
 		For Local py:Int = 0 Until height Step rowsPerTransfer
 			Local rows:Int = Min(rowsPerTransfer, height - py)
-			Local index:Int
-			For Local row:Int = 0 Until rows
-				Local source:Byte Ptr = pixels + (py + row) * stride
-				For Local offset:Int = 0 Until rowBytes Step 2
-					transferBuffer[index] = source[offset + 1]
-					transferBuffer[index + 1] = source[offset]
-					index :+ 2
-				Next
-			Next
+			Local length:Int = rowBytes * rows
+			PackRGB565(Varptr transferBuffer[0], pixels + Size_T(py) * stride, stride, rowBytes, rows)
 			If Not Window($2a, columnOffset + x, columnOffset + x + width - 1) Or ..
 					Not Window($2b, rowOffset + y + py, rowOffset + y + py + rows - 1) Then Return DisplayErrorGeneric
 			If queueLast And py + rows = height Then
-				If Not bus.BeginQuadWrite($32, $2c00, transferBuffer, index) Then Return DisplayErrorGeneric
+				If Not bus.BeginQuadWrite($32, $2c00, transferBuffer, length) Then Return DisplayErrorGeneric
 				queued = True
 				Return True
 			End If
-			If Not bus.Write($32, $2c00, Varptr transferBuffer[0], index, True) Then Return DisplayErrorGeneric
+			If Not bus.Write($32, $2c00, Varptr transferBuffer[0], length, True) Then Return DisplayErrorGeneric
 		Next
 		Return True
 	End Method
