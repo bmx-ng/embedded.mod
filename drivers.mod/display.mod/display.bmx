@@ -143,6 +143,11 @@ End Rem
 Const DisplayCapabilityLocalPresent:Int = 128
 
 Rem
+bbdoc: Accepts one in-flight local submission through BeginLocalRegion and FinishLocalRegion.
+End Rem
+Const DisplayCapabilityQueuedLocalPresent:Int = 256
+
+Rem
 bbdoc: Uses the display's unrotated native orientation.
 End Rem
 Const DisplayOrientation0:Int = 0
@@ -869,6 +874,23 @@ Type TDisplay Abstract
 	End Rem
 	Method PresentLocalPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, ..
 			x:Int, y:Int, width:Int, height:Int)
+		Return DisplayErrorUnsupportedOperation
+	End Method
+
+	Rem
+	bbdoc: Starts sending the upper-left width by height pixels of a local buffer.
+	about: Single owner. Keep the buffer and any external storage alive and unchanged
+	until FinishLocalRegion returns. Only one transfer may be outstanding. A failed
+	begin leaves no new transfer outstanding. On failure the caller can redraw the region.
+	End Rem
+	Method BeginLocalRegion:Int(buffer:TDisplayBuffer, x:Int, y:Int, width:Int, height:Int)
+		Return DisplayErrorUnsupportedOperation
+	End Method
+
+	Rem
+	bbdoc: Waits for the outstanding submission and releases its source even on error.
+	End Rem
+	Method FinishLocalRegion:Int()
 		Return DisplayErrorUnsupportedOperation
 	End Method
 

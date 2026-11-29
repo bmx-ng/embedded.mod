@@ -49,6 +49,7 @@ Type TST77916Display Extends TDisplay
 	Field displayHeight:Int
 	Field columnOffset:Int
 	Field rowOffset:Int
+	Field queued:Int
 	Field initialized:Int
 	Field resetPin:UInt
 	Field transferBuffer:Byte[]
@@ -96,6 +97,7 @@ Type TST77916Display Extends TDisplay
 	returns: True when every command was transmitted.
 	End Rem
 	Method Initialize:Int()
+		If queued Then Return False
 		initialized = False
 		If Not GPIOInit(resetPin) Or Not GPIOSetOutput(resetPin) Then Return False
 		GPIOPut(resetPin, True)
@@ -154,21 +156,58 @@ Type TST77916Display Extends TDisplay
 		Local x1:Int = Min(displayWidth, x + width)
 		Local y1:Int = Min(displayHeight, y + height)
 		If x1 <= x0 Or y1 <= y0 Then Return DisplayErrorInvalidArgument
-		Local rowBytes:Int = (x1 - x0) * 2
+		Return Transfer(pixels + y0 * stride + x0 * 2, stride, x0, y0, x1 - x0, y1 - y0, False)
+	End Method
+
+	Method Capabilities:Int() Override
+		Local flags:Int = DisplayCapabilityPartialPresent | DisplayCapabilityLocalPresent
+		If bus And bus.SupportsQueuedQuad() Then flags :| DisplayCapabilityQueuedLocalPresent
+		Return flags
+	End Method
+
+	Method PresentLocalPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, x:Int, y:Int, width:Int, height:Int) Override
+		If format <> DisplayPixelFormatRGB565 Then Return DisplayErrorUnsupportedFormat
+		Return Transfer(pixels, stride, x, y, width, height, False)
+	End Method
+
+	Method BeginLocalRegion:Int(buffer:TDisplayBuffer, x:Int, y:Int, width:Int, height:Int) Override
+		If Not bus Or Not bus.SupportsQueuedQuad() Then Return DisplayErrorUnsupportedOperation
+		If Not buffer Or width > buffer.Width() Or height > buffer.Height() Then Return DisplayErrorInvalidArgument
+		If buffer.Format() <> DisplayPixelFormatRGB565 Then Return DisplayErrorUnsupportedFormat
+		Return Transfer(buffer.Pixels(), buffer.Stride(), x, y, width, height, True)
+	End Method
+
+	Method FinishLocalRegion:Int() Override
+		If Not queued Then Return DisplayErrorInvalidArgument
+		queued = False
+		If bus.FinishWrite() Then Return True
+		Return DisplayErrorGeneric
+	End Method
+
+	Private
+	Method Transfer:Int(pixels:Byte Ptr, stride:Int, x:Int, y:Int, width:Int, height:Int, queueLast:Int)
+		If queued Or Not initialized Or Not pixels Or x < 0 Or y < 0 Or width <= 0 Or height <= 0 Or ..
+				width > displayWidth - x Or height > displayHeight - y Or stride < width * 2 Then Return DisplayErrorInvalidArgument
+		Local rowBytes:Int = width * 2
 		Local rowsPerTransfer:Int = transferBuffer.length / rowBytes
-		For Local py:Int = y0 Until y1 Step rowsPerTransfer
-			Local rows:Int = Min(rowsPerTransfer, y1 - py)
+		For Local py:Int = 0 Until height Step rowsPerTransfer
+			Local rows:Int = Min(rowsPerTransfer, height - py)
 			Local index:Int
 			For Local row:Int = 0 Until rows
-				Local source:Byte Ptr = pixels + (py + row) * stride + x0 * 2
+				Local source:Byte Ptr = pixels + (py + row) * stride
 				For Local offset:Int = 0 Until rowBytes Step 2
 					transferBuffer[index] = source[offset + 1]
 					transferBuffer[index + 1] = source[offset]
 					index :+ 2
 				Next
 			Next
-			If Not Window($2a, columnOffset + x0, columnOffset + x1 - 1) Or ..
-					Not Window($2b, rowOffset + py, rowOffset + py + rows - 1) Then Return DisplayErrorGeneric
+			If Not Window($2a, columnOffset + x, columnOffset + x + width - 1) Or ..
+					Not Window($2b, rowOffset + y + py, rowOffset + y + py + rows - 1) Then Return DisplayErrorGeneric
+			If queueLast And py + rows = height Then
+				If Not bus.BeginQuadWrite($32, $2c00, transferBuffer, index) Then Return DisplayErrorGeneric
+				queued = True
+				Return True
+			End If
 			If Not bus.Write($32, $2c00, Varptr transferBuffer[0], index, True) Then Return DisplayErrorGeneric
 		Next
 		Return True

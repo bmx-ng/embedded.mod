@@ -17,8 +17,8 @@ Type TPartialUIContext Extends TUIContext Implements IEmbedded2DScene
 	bbdoc: Creates a retained UI using one reusable strip. Call Present to draw and submit damage.
 	about: The frame field is a logical raster adapter with no persistent pixel storage.
 	End Rem
-	Function CreatePartial:TUIContext(display:TDisplay, rows:Int, theme:TUITheme = Null)
-		Local renderer:TPartial2DRenderer = TPartial2DRenderer.Create(display, rows)
+	Function CreatePartial:TUIContext(display:TDisplay, rows:Int, theme:TUITheme = Null, buffers:Int = 1)
+		Local renderer:TPartial2DRenderer = TPartial2DRenderer.Create(display, rows, buffers)
 		If Not renderer Then Return Null
 		Local result:TPartialUIContext = New TPartialUIContext
 		result.partialRenderer = renderer
@@ -26,8 +26,6 @@ Type TPartialUIContext Extends TUIContext Implements IEmbedded2DScene
 		result.graphics.SetDirtyTracking(False)
 		Return result
 	End Function
-
-
 
 	Method Render:Int() Override
 		Return False

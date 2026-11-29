@@ -12,6 +12,7 @@
 typedef struct {
     PIO pio;
     int sm, dma, offset;
+    bool pending;
     uint clock, data, cs;
     uint32_t half_period_cycles;
     float divider;
@@ -82,11 +83,21 @@ static int write_quad(bmx_qspi_t *bus, const uint8_t *data, size_t length) {
     dma_channel_configure(bus->dma, &dma_config, &bus->pio->txf[bus->sm],
         data, length, true);
     pio_sm_set_enabled(bus->pio, bus->sm, true);
+    bus->pending = true;
+    return 1;
+}
+
+int32_t bmx_embedded_qspi_finish(void *handle) {
+    bmx_qspi_t *bus = handle;
+    if (!bus || !bus->pending) return 0;
     dma_channel_wait_for_finish_blocking(bus->dma);
+    const uint32_t stall = 1u << (PIO_FDEBUG_TXSTALL_LSB + bus->sm);
     bus->pio->fdebug = stall;
     while (!(bus->pio->fdebug & stall)) tight_loop_contents();
     pio_sm_set_enabled(bus->pio, bus->sm, false);
     sio_mode(bus);
+    gpio_put(bus->cs, true);
+    bus->pending = false;
     return 1;
 }
 
@@ -128,14 +139,24 @@ void *bmx_embedded_qspi_create(int32_t controller, int32_t clock, int32_t io0,
     return bus;
 }
 
+int32_t bmx_embedded_qspi_begin_quad(void *handle, uint32_t opcode, uint32_t address,
+        const uint8_t *data, int32_t length) {
+    bmx_qspi_t *bus = handle;
+    if (!bus || bus->pending || address > 0xffffff || !data || length <= 0 || length > 4092) return 0;
+    prefix(bus, opcode, address);
+    if (write_quad(bus, data, length)) return 1;
+    gpio_put(bus->cs, true);
+    return 0;
+}
+
 int32_t bmx_embedded_qspi_write(void *handle, uint32_t opcode, uint32_t address,
         const uint8_t *data, int32_t length, int32_t quad) {
     bmx_qspi_t *bus = handle;
-    if (!bus || address > 0xffffff || length < 0 || length > 4092 ||
+    if (!bus || bus->pending || address > 0xffffff || length < 0 || length > 4092 ||
             (length && !data)) return 0;
     prefix(bus, opcode, address);
     int result = 1;
-    if (quad && length) result = write_quad(bus, data, length);
+    if (quad && length) result = write_quad(bus, data, length) && bmx_embedded_qspi_finish(bus);
     else for (int i = 0; i < length; ++i) write_byte(bus, data[i]);
     gpio_put(bus->cs, true);
     return result;
@@ -144,7 +165,7 @@ int32_t bmx_embedded_qspi_write(void *handle, uint32_t opcode, uint32_t address,
 int32_t bmx_embedded_qspi_read(void *handle, uint32_t opcode, uint32_t address,
         uint8_t *data, int32_t length, int32_t dummy_clocks) {
     bmx_qspi_t *bus = handle;
-    if (!bus || address > 0xffffff || !data || length <= 0 || length > 4092 ||
+    if (!bus || bus->pending || address > 0xffffff || !data || length <= 0 || length > 4092 ||
             dummy_clocks < 0 || dummy_clocks > 255) return 0;
     prefix(bus, opcode, address);
     for (int i = 0; i < dummy_clocks; ++i) pulse(bus);
@@ -166,6 +187,7 @@ int32_t bmx_embedded_qspi_read(void *handle, uint32_t opcode, uint32_t address,
 void bmx_embedded_qspi_close(void *handle) {
     bmx_qspi_t *bus = handle;
     if (!bus) return;
+    if (bus->pending) bmx_embedded_qspi_finish(bus);
     pio_sm_set_enabled(bus->pio, bus->sm, false);
     dma_channel_unclaim(bus->dma);
     pio_remove_program(bus->pio, &bus->program, bus->offset);

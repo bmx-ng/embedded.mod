@@ -111,13 +111,16 @@ Type TPartial2DRenderer Final
 	Field context:TEmbedded2DContext
 	Field display:TDisplay
 	Field presenting:Int
+	Field spare:TDisplayBuffer
 
 	Public
 	Rem
 	bbdoc: Allocates one physical display-width strip with the requested number of rows.
 	End Rem
-	Function Create:TPartial2DRenderer(display:TDisplay, rows:Int)
+	Function Create:TPartial2DRenderer(display:TDisplay, rows:Int, buffers:Int = 1)
 		If Not display Or Not display.HasCapability(DisplayCapabilityLocalPresent) Then Return Null
+		If buffers < 1 Or buffers > 2 Then Return Null
+		If buffers = 2 And Not display.HasCapability(DisplayCapabilityQueuedLocalPresent) Then Return Null
 		If rows <= 0 Or rows > display.Height() Then Return Null
 		Local stride:Int = DisplayMinimumStride(display.Width(), display.PreferredPixelFormat())
 		If stride <= 0 Or Long(stride) * rows > $7fffffff Then Return Null
@@ -126,6 +129,10 @@ Type TPartial2DRenderer Final
 		Local result:TPartial2DRenderer = New TPartial2DRenderer
 		result.canvas = New TPartialCanvas
 		result.canvas.strip = strip
+		If buffers = 2 Then
+			result.spare = TDisplayBuffer.Create(display.Width(), rows, display.PreferredPixelFormat())
+			If Not result.spare Then Return Null
+		End If
 		result.canvas.canvasWidth = display.Width()
 		result.canvas.canvasHeight = display.Height()
 		result.display = display
@@ -138,6 +145,7 @@ Type TPartial2DRenderer Final
 	End Method
 
 	Method BufferBytes:Int()
+		If spare Then Return canvas.strip.Size() + spare.Size()
 		Return canvas.strip.Size()
 	End Method
 
@@ -159,6 +167,7 @@ Type TPartial2DRenderer Final
 		Local lastRow:Int = Max(y0, y1)
 		Local columns:Int = Abs(x1 - x0) + 1
 		Local result:Int = True
+		Local pending:Int
 		presenting = True
 		For Local row:Int = firstRow To lastRow Step canvas.strip.Height()
 			canvas.top = row
@@ -174,10 +183,29 @@ Type TPartial2DRenderer Final
 			context.PhysicalToScreen(canvas.left + columns - 1, row + rows - 1, sx1, sy1)
 			scene.DrawScene(context, Min(sx0, sx1), Min(sy0, sy1), Abs(sx1 - sx0) + 1, Abs(sy1 - sy0) + 1)
 			context.PopState()
-			result = display.PresentLocalPixels(canvas.strip.Pixels(), canvas.strip.Stride(), canvas.strip.Format(), ..
-				canvas.left, row, columns, rows)
+			If spare Then
+				If pending Then
+					result = display.FinishLocalRegion()
+					pending = False
+					If result <= 0 Then Exit
+				End If
+				result = display.BeginLocalRegion(canvas.strip, canvas.left, row, columns, rows)
+				If result > 0 Then
+					pending = True
+					Local submitted:TDisplayBuffer = canvas.strip
+					canvas.strip = spare
+					spare = submitted
+				End If
+			Else
+				result = display.PresentLocalPixels(canvas.strip.Pixels(), canvas.strip.Stride(), canvas.strip.Format(), ..
+					canvas.left, row, columns, rows)
+			End If
 			If result <= 0 Then Exit
 		Next
+		If pending Then
+			Local finished:Int = display.FinishLocalRegion()
+			If result > 0 Then result = finished
+		End If
 		presenting = False
 		Return result
 	End Method

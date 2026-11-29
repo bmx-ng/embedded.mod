@@ -124,3 +124,22 @@ RGB565 at 240 by 320 with 16 rows uses 7,680 bytes of draw storage.
 Run `python3 tests/run_partial_host.py` with the desktop BlitzMax SDK to
 compare assembled strips against full raster output under all four
 orientations. The same fixture can be built directly for embedded targets.
+
+## Two buffers and Pico ST77916 QSPI
+
+Pass 2 as the buffer count to TPartial2DRenderer.Create(), or as the fourth
+argument to TPartialUIContext.CreatePartial(). Creation requires both local
+and queued-local presentation capabilities. Each buffer holds the configured
+row count. While one submission is outstanding the application thread draws
+the next strip, then waits for completion before submitting it. PresentRegion()
+drains the final transfer before returning. A failed wait releases the source
+and propagates the error to the caller. Cancel between region calls, or drain
+the outstanding transfer with FinishLocalRegion() when using the driver API
+directly. Use a single owner for rendering, presentation and bus operations.
+
+ST77916 converts RGB565 into its existing 4,092-byte wire buffer, splitting
+large strips at whole rows. On Pico only the final chunk of each submission
+runs asynchronously. For a 360-pixel row this is at most five rows. The bus
+retains the wire array during DMA and drains DMA and the PIO shifter before
+releasing chip select. Close waits for any outstanding write. Pico has no
+data cache on this SRAM path. ESP32 currently uses synchronous QSPI.

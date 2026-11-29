@@ -18,6 +18,22 @@ Rem
 bbdoc: A synchronous quad-SPI peripheral connection.
 End Rem
 Type TQSPIBus Abstract
+	Method SupportsQueuedQuad:Int()
+		Return False
+	End Method
+
+	Rem
+	bbdoc: Starts a single quad write. Keep the source unchanged until FinishWrite returns.
+	about: On success the bus retains the managed array. Close drains an outstanding write.
+	End Rem
+	Method BeginQuadWrite:Int(opcode:Byte, address:UInt, data:Byte[], length:Int)
+		Return False
+	End Method
+
+	Method FinishWrite:Int()
+		Return False
+	End Method
+
 	Rem
 	bbdoc: Writes a command, address and optional payload.
 	param: Eight-bit command opcode.
@@ -55,7 +71,35 @@ Extern "C"
 	Function _QSPIClose(handle:Byte Ptr) = "bmx_embedded_qspi_close"
 End Extern
 
+?pico
+Extern "C"
+	Function _QSPIBeginQuad:Int(handle:Byte Ptr, opcode:UInt, address:UInt, data:Byte Ptr, length:Int) = "bmx_embedded_qspi_begin_quad"
+	Function _QSPIFinish:Int(handle:Byte Ptr) = "bmx_embedded_qspi_finish"
+End Extern
+?esp32 Or pico
 Type TNativeQSPIBus Extends TQSPIBus
+?pico
+	Field pending:Byte[]
+
+	Method SupportsQueuedQuad:Int() Override
+		Return handle <> Null
+	End Method
+
+	Method BeginQuadWrite:Int(opcode:Byte, address:UInt, data:Byte[], length:Int) Override
+		If pending Or length <= 0 Or length > data.Length Then Return False
+		pending = data
+		If _QSPIBeginQuad(handle, UInt(opcode) & $ff, address, Varptr data[0], length) Then Return True
+		pending = Null
+		Return False
+	End Method
+
+	Method FinishWrite:Int() Override
+		If Not pending Then Return False
+		Local result:Int = _QSPIFinish(handle)
+		pending = Null
+		Return result
+	End Method
+?esp32 Or pico
 	Field handle:Byte Ptr
 
 	Method Write:Int(opcode:Byte, address:UInt, data:Byte Ptr, length:Int, quad:Int) Override
@@ -69,6 +113,9 @@ Type TNativeQSPIBus Extends TQSPIBus
 	Method Close() Override
 		If handle Then _QSPIClose(handle)
 		handle = Null
+?pico
+		pending = Null
+?esp32 Or pico
 	End Method
 
 	Method Delete()
