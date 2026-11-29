@@ -5,7 +5,7 @@ Import "baguette_panel_sample.bmx"
 Import "baguette_gram_pattern.bmx"
 
 Function CheckBands(panel:TST77916Display, bus:TQSPIBus)
-	Local strip:TDisplayBuffer = TDisplayBuffer.Create(360, 5, DisplayPixelFormatRGB565)
+	Local strip:TDisplayBuffer = TDisplayBuffer.Create(360, 5, panel.PreferredPixelFormat())
 	Local colors:UInt[] = [$ff0000, $00ff00, $0000ff, $ffffff]
 	Local expected:Int[] = [$f800, $07e0, $001f, $ffff]
 	For Local y:Int = 0 Until 360 Step 5
@@ -28,13 +28,13 @@ Function CheckBands(panel:TST77916Display, bus:TQSPIBus)
 	Print "BANDS,verified"
 End Function
 
-Function RunCase(writeHz:UInt, capacity:Int)
+Function RunCase(writeHz:UInt, capacity:Int, direct:Int = False)
 	CollectObjects()
-	Print "CASE,write_hz=" + writeHz + ",read_hz=4000000,capacity=" + capacity
+	Print "CASE,write_hz=" + writeHz + ",read_hz=4000000,capacity=" + capacity + ",direct=" + direct
 	Local config:TST77916Config = TST77916Config.HD18004C18()
 	Local bus:TQSPIBus = QSPIOpen(0, 14, 16, 17, 18, 19, 15, writeHz, capacity, 4000000)
 	If Not bus Then RuntimeError "QSPI open failed"
-	Local panel:TST77916Display = TST77916Display.Create(bus, config, 20)
+	Local panel:TST77916Display = TST77916Display.Create(bus, config, 20, direct)
 	If Not panel Or Not panel.Initialize() Then RuntimeError "Panel initialization failed"
 	Local format:Byte
 	If Not panel.ReadRegister($0c, Varptr format, 1) Or format <> $55 Then RuntimeError "Unexpected pixel format " + Int(format)
@@ -65,5 +65,9 @@ Delay 5000
 RunCase(4000000, 4092)
 RunCase(4000000, 25920)
 RunCase(16000000, 25920)
+RunCase(40000000, 25920)
+' Reverse the mode order in the second 40 MHz comparison.
+RunCase(40000000, 25920, True)
+RunCase(40000000, 25920, True)
 RunCase(40000000, 25920)
 Print "PICO,done"
