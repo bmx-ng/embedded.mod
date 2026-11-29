@@ -122,6 +122,9 @@ Type TPartial2DRenderer Final
 		If buffers < 1 Or buffers > 2 Then Return Null
 		If buffers = 2 And Not display.HasCapability(DisplayCapabilityQueuedLocalPresent) Then Return Null
 		If rows <= 0 Or rows > display.Height() Then Return Null
+		Local alignment:Int = display.LocalRowAlignment()
+		If alignment < 1 Then Return Null
+		If rows < display.Height() And rows Mod alignment Then Return Null
 		Local stride:Int = DisplayMinimumStride(display.Width(), display.PreferredPixelFormat())
 		If stride <= 0 Or Long(stride) * rows > $7fffffff Then Return Null
 		Local strip:TDisplayBuffer = TDisplayBuffer.Create(display.Width(), rows, display.PreferredPixelFormat())
@@ -166,6 +169,17 @@ Type TPartial2DRenderer Final
 		Local firstRow:Int = Min(y0, y1)
 		Local lastRow:Int = Max(y0, y1)
 		Local columns:Int = Abs(x1 - x0) + 1
+		Local alignment:Int = display.LocalRowAlignment()
+		If alignment > 1 Then
+			firstRow :- firstRow Mod alignment
+			lastRow = Min(Long(display.Height()) - 1, Long(lastRow) + alignment - 1 - lastRow Mod alignment)
+			context.PhysicalToScreen(canvas.left, firstRow, x0, y0)
+			context.PhysicalToScreen(canvas.left + columns - 1, lastRow, x1, y1)
+			x = Min(x0, x1)
+			y = Min(y0, y1)
+			width = Abs(x1 - x0) + 1
+			height = Abs(y1 - y0) + 1
+		End If
 		Local result:Int = True
 		Local pending:Int
 		presenting = True

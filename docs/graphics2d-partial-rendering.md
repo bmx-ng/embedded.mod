@@ -183,3 +183,14 @@ AddGradient() records an opaque vertical gradient in the same command slot as
 a solid rectangle. It computes each visible row from its absolute offset
 within the original gradient. The endpoints and interpolation therefore agree
 across strip boundaries, and the renderer needs no gradient image or cache.
+
+## Monochrome page alignment
+
+The SSD1306 local presenter requires rectangles starting on an eight-row
+physical page boundary and ending on a page boundary or at the visible
+bottom edge. LocalRowAlignment() exposes this requirement before allocation.
+Choose a multiple of eight rows (or the entire display height). The scheduler
+expands damage in physical coordinates, converts the enlarged area back to
+logical coordinates and requests all neighbouring pixels from the scene.
+Mono1 sources remain horizontal MSB-first rows. Only the driver converts
+them to vertical page bytes. Full-raster calls retain their original behavior.

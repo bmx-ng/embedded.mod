@@ -859,6 +859,15 @@ Type TDisplay Abstract
 	x:Int, y:Int, width:Int, height:Int) Abstract
 
 	Rem
+	bbdoc: Physical row alignment for region-local presentation.
+	about: Start on a multiple of this many rows. End on a multiple or at the
+	display bottom. Reconstruct the entire aligned region before submission.
+	End Rem
+	Method LocalRowAlignment:Int()
+		Return 1
+	End Method
+
+	Rem
 	bbdoc: Synchronously presents a region-sized raster at a physical display position.
 	param: Pointer to the first byte of the region raster, at local pixel (0, 0).
 	param: Bytes between adjacent region rows; may exceed the minimum stride.

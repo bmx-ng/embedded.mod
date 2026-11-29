@@ -10,6 +10,7 @@ End Type
 Type TAssembledDisplay Extends TDisplay
 	Field output:TDisplayBuffer
 	Field writes:Int
+	Field alignment:Int = 1
 	Field failAt:Int
 	Field pending:TDisplayBuffer
 	Field dx:Int, dy:Int, dw:Int, dh:Int
@@ -19,6 +20,9 @@ Type TAssembledDisplay Extends TDisplay
 	End Method
 	Method Height:Int()
 		Return 27
+	End Method
+	Method LocalRowAlignment:Int() Override
+		Return alignment
 	End Method
 	Method PreferredPixelFormat:Int()
 		Return output.Format()
@@ -48,6 +52,7 @@ Type TAssembledDisplay Extends TDisplay
 		RuntimeError "Unexpected full-raster submission"
 	End Method
 	Method PresentLocalPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, x:Int, y:Int, width:Int, height:Int)
+		If y Mod alignment Or ((y + height) Mod alignment And y + height <> Self.Height()) Then RuntimeError "Unaligned transfer"
 		writes :+ 1
 		If writes = failAt Then Return DisplayErrorGeneric
 		For Local row:Int = 0 Until height
@@ -97,8 +102,14 @@ Function Exercise(format:Int, rotation:Int, buffers:Int)
 	Local display:TAssembledDisplay = New TAssembledDisplay
 	display.output = TDisplayBuffer.Create(39, 27, format)
 	display.SetOrientation(rotation)
-	Local renderer:TPartial2DRenderer = TPartial2DRenderer.Create(display, 5, buffers)
-	If renderer.BufferBytes() <> DisplayMinimumStride(39, format) * 5 * buffers Then RuntimeError "Strip size"
+	Local rows:Int = 5
+	If format = DisplayPixelFormatMono1 Then
+		display.alignment = 8
+		If TPartial2DRenderer.Create(display, rows, buffers) Then RuntimeError "Invalid page buffer accepted"
+		rows = 8
+	End If
+	Local renderer:TPartial2DRenderer = TPartial2DRenderer.Create(display, rows, buffers)
+	If renderer.BufferBytes() <> DisplayMinimumStride(39, format) * rows * buffers Then RuntimeError "Strip size"
 	Local scene:TPartialScene = New TPartialScene
 	Local full:TDisplayBuffer = display.CreateBuffer()
 	Local g:TEmbedded2DContext = TEmbedded2DContext.Create(full, display)
@@ -156,8 +167,10 @@ Function Exercise(format:Int, rotation:Int, buffers:Int)
 	sheet.Draw(g, 0, 6, 4)
 	If renderer.PresentRegion(list, 0, 0, g.Width(), g.Height()) <= 0 Then RuntimeError "Sprite replay"
 	Compare(display.output, full)
+	If renderer.PresentRegion(list, 5, 3, 4, 9) <= 0 Then RuntimeError "Page reconstruction failed"
+	Compare(display.output, full)
 	display.writes = 0
-	Local partial:TUIContext = TPartialUIContext.CreatePartial(display, 5, Null, buffers)
+	Local partial:TUIContext = TPartialUIContext.CreatePartial(display, rows, Null, buffers)
 	Local reference:TUIContext = TUIContext.CreateWithBuffer(display.CreateBuffer(), display)
 	Local live:TUIProgressBar = partial.Root().ProgressBar(0, 100, 20)
 	Local model:TUIProgressBar = reference.Root().ProgressBar(0, 100, 20)
