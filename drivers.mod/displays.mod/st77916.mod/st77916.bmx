@@ -52,6 +52,7 @@ Type TST77916Display Extends TDisplay
 	Field queued:Int
 	Field initialized:Int
 	Field resetPin:UInt
+	Field windowParams:Byte[4]
 	Field transferBuffer:Byte[]
 
 	Public
@@ -219,12 +220,11 @@ Type TST77916Display Extends TDisplay
 	End Method
 
 	Method Window:Int(command:Byte, first:Int, last:Int)
-		Local params:Byte[4]
-		params[0] = Byte(first Shr 8)
-		params[1] = Byte(first)
-		params[2] = Byte(last Shr 8)
-		params[3] = Byte(last)
-		Return bus.Write($02, (UInt(command) & $ff) Shl 8, Varptr params[0], 4, False)
+		windowParams[0] = Byte(first Shr 8)
+		windowParams[1] = Byte(first)
+		windowParams[2] = Byte(last Shr 8)
+		windowParams[3] = Byte(last)
+		Return bus.Write($02, (UInt(command) & $ff) Shl 8, Varptr windowParams[0], 4, False)
 	End Method
 End Type
 
