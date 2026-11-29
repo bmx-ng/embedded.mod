@@ -12,6 +12,7 @@
 typedef struct {
     PIO pio;
     int sm, dma, offset;
+    int32_t max_transfer;
     bool pending;
     uint32_t frequency;
     uint64_t deadline;
@@ -115,8 +116,9 @@ int32_t bmx_embedded_qspi_finish(void *handle) {
 
 void *bmx_embedded_qspi_create(int32_t controller, int32_t clock, int32_t io0,
         int32_t io1, int32_t io2, int32_t io3, int32_t cs, uint32_t frequency,
-        uint32_t read_frequency) {
-    if (controller < 0 || controller >= NUM_PIOS || !frequency ||
+        int32_t max_transfer, uint32_t read_frequency) {
+    /* RP2350 reserves the top four count bits for DMA transfer modes. */
+    if (max_transfer <= 0 || max_transfer > 0x0fffffff || controller < 0 || controller >= NUM_PIOS || !frequency ||
             frequency > clock_get_hz(clk_sys) / 2 || !read_frequency ||
             read_frequency > clock_get_hz(clk_sys) / 2 || io0 < 0 || io0 > 26 ||
             io1 != io0 + 1 || io2 != io0 + 2 || io3 != io0 + 3 ||
@@ -128,6 +130,7 @@ void *bmx_embedded_qspi_create(int32_t controller, int32_t clock, int32_t io0,
 #if PICO_PIO_VERSION > 0
     if (pio_get_gpio_base(bus->pio) != 0) { free(bus); return NULL; }
 #endif
+    bus->max_transfer = max_transfer;
     bus->frequency = frequency;
     bus->clock = clock;
     bus->data = io0;
@@ -158,7 +161,7 @@ void *bmx_embedded_qspi_create(int32_t controller, int32_t clock, int32_t io0,
 int32_t bmx_embedded_qspi_begin_quad(void *handle, uint32_t opcode, uint32_t address,
         const uint8_t *data, int32_t length) {
     bmx_qspi_t *bus = handle;
-    if (!bus || bus->pending || address > 0xffffff || !data || length <= 0 || length > 4092) return 0;
+    if (!bus || bus->pending || address > 0xffffff || !data || length <= 0 || length > bus->max_transfer) return 0;
     prefix(bus, opcode, address, bus->write_half_period);
     if (write_quad(bus, data, length)) return 1;
     gpio_put(bus->cs, true);
@@ -168,7 +171,7 @@ int32_t bmx_embedded_qspi_begin_quad(void *handle, uint32_t opcode, uint32_t add
 int32_t bmx_embedded_qspi_write(void *handle, uint32_t opcode, uint32_t address,
         const uint8_t *data, int32_t length, int32_t quad) {
     bmx_qspi_t *bus = handle;
-    if (!bus || bus->pending || address > 0xffffff || length < 0 || length > 4092 ||
+    if (!bus || bus->pending || address > 0xffffff || length < 0 || length > bus->max_transfer ||
             (length && !data)) return 0;
     prefix(bus, opcode, address, bus->write_half_period);
     int result = 1;
@@ -181,7 +184,7 @@ int32_t bmx_embedded_qspi_write(void *handle, uint32_t opcode, uint32_t address,
 int32_t bmx_embedded_qspi_read(void *handle, uint32_t opcode, uint32_t address,
         uint8_t *data, int32_t length, int32_t dummy_clocks) {
     bmx_qspi_t *bus = handle;
-    if (!bus || bus->pending || address > 0xffffff || !data || length <= 0 || length > 4092 ||
+    if (!bus || bus->pending || address > 0xffffff || !data || length <= 0 || length > bus->max_transfer ||
             dummy_clocks < 0 || dummy_clocks > 255) return 0;
     const uint32_t half_period = bus->read_half_period;
     prefix(bus, opcode, address, half_period);

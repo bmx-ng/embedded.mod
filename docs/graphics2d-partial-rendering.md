@@ -137,12 +137,15 @@ and propagates the error to the caller. Cancel between region calls, or drain
 the outstanding transfer with FinishLocalRegion() when using the driver API
 directly. Use a single owner for rendering, presentation and bus operations.
 
-ST77916 converts RGB565 into its existing 4,092-byte wire buffer, splitting
-large strips at whole rows. On Pico only the final chunk of each submission
-runs asynchronously. For a 360-pixel row this is at most five rows. The bus
-retains the wire array during DMA and drains DMA and the PIO shifter before
-releasing chip select. Close waits for any outstanding write. Pico has no
-data cache on this SRAM path. ESP32 currently uses synchronous QSPI.
+In staged mode ST77916 packs RGB565 into a reusable wire buffer sized
+from the bus transfer limit. The default 4,092 bytes fit five 360-pixel
+rows. Setting QSPIOpen()'s maxTransferBytes to 25,920 fits an entire
+36-row strip. Only the final chunk of a queued submission overlaps the
+next draw. On Pico each quad payload uses one byte-wide DMA transfer
+feeding PIO. The bus retains the array and waits for both DMA and the PIO
+shifter before releasing chip select. Close drains an outstanding write.
+ESP32 also supports queued quad writes. Direct RGB565BE mode is a separate
+display option which removes the staging array.
 
 ## Retained rectangle and sprite commands
 
@@ -236,7 +239,7 @@ The firmware fixture builds for pico, pico2_w, esp32s3_n16r8,
 promicro_nrf52840 and d1_mini_esp12f. The combined ST77916, ILI9341, JD9853
 and SSD1306 driver import check and the panel benchmark build for pico2_w.
 
-Board runs still need the physical panel model, connection and matching
-firmware profile. In particular the Pico ST77916 timing, driver error recovery
-and DMA completion have only build coverage on the target. No measured bus
-speedup, native peak memory or input-latency improvement is claimed.
+The graphics benchmark results include physical ST77916 readbacks and
+single/dual strip timings on the Pico 2 W and Baguette S3. RP2040 still
+requires a physical panel run. See the [benchmark records](../benchmarks/graphics2d/README.md)
+for the tested settings and scope of each check.
