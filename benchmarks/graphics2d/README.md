@@ -311,3 +311,34 @@ compare one and two 36-row draw buffers at eleven requested QSPI clocks with
 both wire staging sizes. Each workload has two panel readbacks. A separate
 RGB565 pattern test checks every pixel and distinguishes fast-write integrity
 from same-speed readback on this wiring.
+
+### Baguette S3 with independent read and write clocks
+
+Pass the optional read frequency after the maximum transfer size in
+`QSPIOpen()`. Omitting it or passing zero uses the write frequency for both
+directions. This Baguette configuration stages one full 36-row RGB565 strip:
+
+```blitzmax
+Local bus:TQSPIBus = QSPIOpen(0, 12, 13, 14, 16, 17, 15, 40000000, 25920, 4000000)
+```
+
+Build `split_clock_st77916_baguette_s3.bmx` for `baguette_s3` with a 204 KiB
+managed heap. It opens the bus once per staging size. All window commands,
+synchronous pixel writes and queued DMA writes use the 40 MHz setting. The
+command, dummy clocks and data of each read use the 4 MHz setting.
+
+Mean milliseconds per update across twelve frames, including the final wait:
+
+| Wire staging bytes | 36-row draw buffers | Graphics2D | Full UI | Progress bar only |
+| ---: | ---: | ---: | ---: | ---: |
+| 4,092 | 1 | 109.99 | 110.60 | 8.29 |
+| 4,092 | 2 | 110.88 | 111.79 | 8.58 |
+| 25,920 | 1 | 102.04 | 102.81 | 8.03 |
+| 25,920 | 2 | 95.40 | 97.90 | 8.28 |
+
+All twelve workload samples matched the previous 4 MHz readback hashes.
+Three full-screen patterns per staging size also matched every expected
+RGB565 value (777,600 pixel comparisons). Pattern and workload readbacks ran
+outside the timers on the same open connection as their writes. All timed
+loops recorded zero managed arena allocations.
+[Raw board measurements](results/baguette_s3_st77916_split_clock_2026-11-29.log).
