@@ -19,6 +19,17 @@ extern fill_fn bmx_embedded_display_accelerate_fill_rgb565;
 extern void bmx_embedded_display_set_fill_rgb565_accelerator(fill_fn *);
 static int32_t completed_fills;
 
+/* Read by the optional software-only profiling launcher. */
+extern void korvo_profile_report(void) __attribute__((weak));
+int korvo_profile_installed(void) {
+    return korvo_profile_report != NULL;
+}
+
+int korvo_probes_enabled;
+void korvo_enable_probes(int enabled) {
+    korvo_probes_enabled = enabled;
+}
+
 static int32_t counted_fill(uint8_t *dst, int32_t stride, int32_t bw, int32_t bh,
                             int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color) {
     int32_t ok = bmx_embedded_display_accelerate_fill_rgb565(dst, stride, bw, bh, x, y, w, h, color);

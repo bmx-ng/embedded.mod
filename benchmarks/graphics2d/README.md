@@ -671,3 +671,80 @@ All 42 measured samples matched the previous comparison for framebuffer hash,
 region count, submitted dirty pixels and one swap. Each LVGL hash also matched
 a separate replay from the initial state that forced a full redraw every time.
 [Per-frame timings and fill counts](results/esp32_s31_korvo_1_2026-11-29_lvgl_dashboard_o2.log).
+
+### Software-only dashboard draw costs on the Korvo at -O2
+
+Two separately linked profile builds run the same direct RGB565 dashboards
+with the PPA fill callback disabled and Embedded.UI's 4 KiB arc cache enabled.
+Each runs seven measured updates per workload first with counters off, then
+with counters on. The first build measures component drawing and the second
+measures only raster execution. Both keep all drawing, damage and swaps intact.
+All timed samples matched the prior software controls for hash, region count,
+dirty pixels and one swap. Both LVGL passes also replayed each measured state
+with a forced full redraw and checked its hash.
+
+**Timing boundaries.** The component profile times the gauge's track/value arc
+draw requests, the sparkline/series draw, label or text drawing, and filled
+shapes with their borders. Chart backgrounds and borders are charged to fills,
+gauge text to text, and gauge tick marks to other. Embedded.UI timers wrap the
+corresponding widget/Graphics2D calls and physical buffer methods. LVGL timers
+wrap label drawing, series drawing, arc/label/rectangle submission, and the SW
+draw-task executor. Each executor task is charged by type; a line belongs to
+the chart only when its descriptor identifies the chart object. Nested timers
+charge each cycle once, including when submission dispatches a different
+widget's task. Other is render wall time less these four buckets; it includes
+unscoped widget work, traversal, clipping and refresh machinery. State updates,
+VSYNC presentation and framebuffer preservation are outside render time.
+
+Mean milliseconds per update. Delta is LVGL minus Embedded.UI.
+
+
+**Component profile**
+
+| Cost | Tick Embedded.UI | Tick LVGL | Tick delta | Full Embedded.UI | Full LVGL | Full delta |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gauge arc | 2.37 | 3.07 | 0.70 | 0.97 | 4.16 | 3.19 |
+| Chart series | 0.94 | 3.34 | 2.40 | 0.99 | 3.72 | 2.73 |
+| Text | 0.92 | 3.37 | 2.45 | 4.83 | 19.52 | 14.69 |
+| Fills and borders | 7.96 | 9.34 | 1.37 | 13.08 | 15.22 | 2.14 |
+| Other | 4.62 | 11.62 | 7.00 | 3.48 | 9.31 | 5.83 |
+| Total render, probes on | 16.80 | 30.72 | 13.92 | 23.36 | 51.94 | 28.58 |
+| Total render, probes off | 16.76 | 30.71 | 13.95 | 23.24 | 51.78 | 28.54 |
+
+**Raster-only profile**
+
+| Cost | Tick Embedded.UI | Tick LVGL | Tick delta | Full Embedded.UI | Full LVGL | Full delta |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gauge arc | 2.30 | 1.80 | -0.50 | 0.92 | 2.55 | 1.63 |
+| Chart series | 0.45 | 2.67 | 2.22 | 0.51 | 2.99 | 2.48 |
+| Text | 0.53 | 2.70 | 2.16 | 3.00 | 17.11 | 14.11 |
+| Fills and borders | 7.52 | 8.17 | 0.66 | 12.73 | 14.66 | 1.93 |
+| Other | 6.33 | 15.50 | 9.17 | 6.87 | 13.36 | 6.49 |
+| Total render, probes on | 17.13 | 30.84 | 13.71 | 24.03 | 50.67 | 26.64 |
+| Total render, probes off | 17.08 | 30.72 | 13.65 | 23.96 | 50.38 | 26.42 |
+
+Text accounted for 14.69 ms (51%) of the full-redraw component gap. The
+independent raster-only build measured 14.11 ms extra for text execution.
+On the tick, chart and text together accounted for 4.85 ms. LVGL executed
+an average of 37 chart line tasks per tick while Embedded.UI sent one
+polyline to the buffer. The component gap left 7.00 ms on the tick outside
+the four timed categories. This residual has no finer attribution here.
+
+The original uninstrumented firmware was also rerun. Its software render gaps
+were 13.48 ms on the tick (15.82 vs 29.30 ms) and 23.01 ms on the full redraw
+(22.78 vs 45.78 ms). The separately linked probe builds change absolute timing
+even with counters disabled. Their within-build deltas quantify attribution;
+individual buckets are estimates for the original firmware.
+
+To reproduce, stage and build a fresh copy of the comparison at -O2 as above.
+Then run `python3 benchmarks/graphics2d/lvgl_korvo/instrument.py /tmp/korvo-lvgl`
+from the module root. This instruments only the scratch LVGL and generated
+C sources. Run `ninja` in the stage's board-specific `.bmx/compare.release.*`
+build directory and flash that directory's image using its `@flash_args`.
+Repeat in another fresh stage with `--raster-only` for the narrower check.
+All 473 main-component C compilation commands in both builds used -O2. Raw
+`COST` records precede their sample, contain exclusive cycles at 320 MHz
+(320 cycles/µs), and are emitted outside the timed interval. The extra records
+after the last LVGL sample come from its full-redraw verification replay.
+
+[Component samples](results/esp32_s31_korvo_1_2026-11-29_sw_cost_detail.log) · [Raster-only samples](results/esp32_s31_korvo_1_2026-11-29_sw_cost_light.log) · [Original firmware control](results/esp32_s31_korvo_1_2026-11-29_sw_cost_control.log).
