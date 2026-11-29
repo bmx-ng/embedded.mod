@@ -29,6 +29,7 @@ Function CheckBands(panel:TST77916Display, bus:TQSPIBus)
 End Function
 
 Function RunCase(writeHz:UInt, capacity:Int)
+	CollectObjects()
 	Print "CASE,write_hz=" + writeHz + ",read_hz=4000000,capacity=" + capacity
 	Local config:TST77916Config = TST77916Config.HD18004C18()
 	Local bus:TQSPIBus = QSPIOpen(0, 14, 16, 17, 18, 19, 15, writeHz, capacity, 4000000)
@@ -62,8 +63,7 @@ End Function
 
 Delay 5000
 RunCase(4000000, 4092)
-For Local writeHz:UInt = EachIn [UInt(4000000), UInt(16000000), UInt(40000000)]
-	CollectObjects()
-	RunCase(writeHz, 25920)
-Next
+RunCase(4000000, 25920)
+RunCase(16000000, 25920)
+RunCase(40000000, 25920)
 Print "PICO,done"

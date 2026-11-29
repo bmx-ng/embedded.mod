@@ -809,3 +809,33 @@ matched. Both buffer counts reproduced the Baguette panel sample hashes for
 all three workloads. All six timed loops reported zero managed arena
 allocations. The timing differences are under 1% for full redraws in this run.
 [USB capture](results/pico2_w_st77916_36_rows_2026-11-29.log).
+
+### Pico 2 W whole-strip DMA
+
+The same staged RGB565 workloads ran with 4 MHz reads throughout. Increasing
+the transaction limit from 4,092 to 25,920 bytes fits all 36 full-width rows
+in one pixel DMA submission. The two address-window commands remain separate.
+The staging array costs 25,920 bytes in addition to 25,920 or 51,840 bytes of
+draw storage. The default bus limit remains 4,092 bytes.
+
+Mean ms per update (12 frames, including completion). Each pair gives one
+draw buffer followed by two. Clocks are requested write frequencies.
+
+| Write MHz | Transfer limit (bytes) | Graphics2D redraw | Full UI redraw | Progress bar |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 4,092 | 165.21 / 164.88 | 166.82 / 165.53 | 4.09 / 4.24 |
+| 4 | 25,920 | 152.92 / 140.73 | 154.13 / 144.47 | 4.23 / 4.38 |
+| 16 | 25,920 | 49.12 / 41.07 | 50.99 / 43.52 | 2.67 / 2.64 |
+| 40 | 25,920 | 30.85 / 21.99 | 32.65 / 25.11 | 2.82 / 2.92 |
+
+All four colour-band and full-pattern checks passed (518,400 RGB565 pixel
+comparisons). All 24 workload samples matched the historical panel hashes.
+Panel reads were outside the timers. All 24 timed loops reported zero
+managed arena allocations. Dirty progress updates submit one small region
+per frame and finish it before returning, leaving no next strip to overlap.
+
+After the last successful hash, the benchmark hit an array error advancing
+the temporary clock list after explicit garbage collections. The generated
+loop held the list outside the managed root frame. The revised entry point
+calls the four cases explicitly. The capture below includes the error.
+[Serial capture](results/pico2_w_st77916_whole_strip_2026-11-29.log).
