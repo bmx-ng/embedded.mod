@@ -158,3 +158,23 @@ for arbitrary drawing state, nested views, text and custom primitives.
 DrawScene() skips entries outside the current strip and begins at the last
 opaque rectangle which covers the entire requested area. Sprites never count
 as opaque cover. Remaining commands execute in insertion order.
+
+## Dirty region costs and acceleration
+
+SetRegionSetupCost() accepts a UI-specific estimate of window setup cost in
+pixels. The merge costs one enclosing rectangle and one setup. Keeping two
+rectangles costs the sum of their areas and two setups. The default negative
+setting keeps the established adjacency policy. The bounded list still falls
+back to full damage on overflow. Use the panel benchmark to calibrate a board
+before changing its default.
+
+The existing ESP32 RGB PPA backend already registers optional RGB565 fills
+and blits with the portable raster. Translated strip fills pass the actual
+strip dimensions and stride to the ordinary raster. Full-canvas image pointers
+cannot represent a strip; images currently use the pixel-access fallback.
+The ESP32 blit backend itself declines opacity, scaling and RGB888 conversion
+where hardware rounding would change pixels. Profile actual scenes before
+adding caches or another accelerator interface. Coverage fonts would require
+a new font asset encoding and blending path; masks and multi-layer shadows
+would also need separate memory budgets. Keep those as independent feature
+decisions once panel timing and available RAM are known.

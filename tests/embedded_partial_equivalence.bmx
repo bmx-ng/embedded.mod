@@ -153,6 +153,16 @@ Function Exercise(format:Int, rotation:Int, buffers:Int)
 	Local writes:Int = display.writes
 	partial.Present()
 	If display.writes <> writes Then RuntimeError "Undamaged UI submitted pixels"
+	partial.SetRegionSetupCost(1)
+	partial.InvalidateRect(0, 0, 1, 1)
+	partial.InvalidateRect(2, 0, 1, 1)
+	If partial.invalidCount <> 1 Then RuntimeError "One-pixel gap should merge"
+	partial.Present()
+	partial.SetRegionSetupCost(0)
+	partial.InvalidateRect(0, 0, 1, 1)
+	partial.InvalidateRect(2, 0, 1, 1)
+	If partial.invalidCount <> 2 Then RuntimeError "Zero budget should keep gap"
+
 End Function
 
 For Local orientation:Int = 0 To 270 Step 90

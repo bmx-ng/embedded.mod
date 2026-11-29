@@ -6397,6 +6397,9 @@ Type TUIContext
 	bbdoc: Number of retained dirty rectangles.
 	End Rem
 	Field invalidCount:Int
+	Private
+	Field mergePixelBudget:Int = -1
+	Public
 	Rem
 	bbdoc: Left edges of retained dirty rectangles.
 	End Rem
@@ -7035,6 +7038,16 @@ EVENT_UIFOCUSCHANGED is emitted with the previous widget in `extra`.
 	End Method
 
 	Rem
+	bbdoc: Sets the estimated cost of starting a display region in equivalent pixels.
+	about: Nonnegative values merge when the enclosing rectangle costs no more than
+	two submissions. A negative budget restores adjacency-based merging. Tune with
+	the display clock, controller window cost and scene redraw cost.
+	End Rem
+	Method SetRegionSetupCost(pixels:Int)
+		mergePixelBudget = pixels
+	End Method
+
+	Rem
 	bbdoc: Adds a clipped dirty rectangle, merging overlapping regions.
 	param: Left coordinate in framebuffer pixels.
 	param: Top coordinate in framebuffer pixels.
@@ -7054,8 +7067,18 @@ single full-frame invalidation.
 		If x >= x1 Or y >= y1 Then Return
 		Local index:Int
 		While index < invalidCount
-			If x <= invalidX1[index] And x1 >= invalidX0[index] And ..
-					y <= invalidY1[index] And y1 >= invalidY0[index] Then
+			Local merge:Int
+			If mergePixelBudget < 0 Then
+				merge = x <= invalidX1[index] And x1 >= invalidX0[index] And ..
+					y <= invalidY1[index] And y1 >= invalidY0[index]
+			Else
+				Local boxWidth:Int = Max(x1, invalidX1[index]) - Min(x, invalidX0[index])
+				Local boxHeight:Int = Max(y1, invalidY1[index]) - Min(y, invalidY0[index])
+				Local separate:Long = Long(x1 - x) * (y1 - y) + ..
+					Long(invalidX1[index] - invalidX0[index]) * (invalidY1[index] - invalidY0[index])
+				merge = Long(boxWidth) * boxHeight <= separate + mergePixelBudget
+			End If
+			If merge Then
 				If invalidX0[index] < x Then x = invalidX0[index]
 				If invalidY0[index] < y Then y = invalidY0[index]
 				If invalidX1[index] > x1 Then x1 = invalidX1[index]
