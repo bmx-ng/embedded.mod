@@ -129,13 +129,28 @@ Type TPartial2DRenderer Final
 		If stride <= 0 Or Long(stride) * rows > $7fffffff Then Return Null
 		Local strip:TDisplayBuffer = TDisplayBuffer.Create(display.Width(), rows, display.PreferredPixelFormat())
 		If Not strip Then Return Null
-		Local result:TPartial2DRenderer = New TPartial2DRenderer
-		result.canvas = New TPartialCanvas
-		result.canvas.strip = strip
-		If buffers = 2 Then
+		Local result:TPartial2DRenderer = CreateWithBuffer(display, strip)
+		If result And buffers = 2 Then
 			result.spare = TDisplayBuffer.Create(display.Width(), rows, display.PreferredPixelFormat())
 			If Not result.spare Then Return Null
 		End If
+		Return result
+	End Function
+
+	Rem
+	bbdoc: Replays through a caller-supplied physical display-width strip.
+	about: External pixel memory must remain valid for the renderer's lifetime.
+	End Rem
+	Function CreateWithBuffer:TPartial2DRenderer(display:TDisplay, strip:TDisplayBuffer)
+		If Not display Or Not strip Or Not display.HasCapability(DisplayCapabilityLocalPresent) Then Return Null
+		If strip.Width() <> display.Width() Or strip.Height() <= 0 Or strip.Height() > display.Height() Or ..
+				strip.Format() <> display.PreferredPixelFormat() Or Not strip.Pixels() Then Return Null
+		Local alignment:Int = display.LocalRowAlignment()
+		If alignment < 1 Then Return Null
+		If strip.Height() < display.Height() And strip.Height() Mod alignment Then Return Null
+		Local result:TPartial2DRenderer = New TPartial2DRenderer
+		result.canvas = New TPartialCanvas
+		result.canvas.strip = strip
 		result.canvas.canvasWidth = display.Width()
 		result.canvas.canvasHeight = display.Height()
 		result.display = display

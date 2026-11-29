@@ -19,10 +19,17 @@ Type TPartialUIContext Extends TUIContext Implements IEmbedded2DScene
 	End Rem
 	Function CreatePartial:TUIContext(display:TDisplay, rows:Int, theme:TUITheme = Null, buffers:Int = 1)
 		Local renderer:TPartial2DRenderer = TPartial2DRenderer.Create(display, rows, buffers)
+		Return CreateWithRenderer(renderer, theme)
+	End Function
+
+	Rem
+	bbdoc: Creates a retained UI over an existing partial renderer.
+	End Rem
+	Function CreateWithRenderer:TUIContext(renderer:TPartial2DRenderer, theme:TUITheme = Null)
 		If Not renderer Then Return Null
 		Local result:TPartialUIContext = New TPartialUIContext
 		result.partialRenderer = renderer
-		result.Initialize(renderer.Graphics(), display, theme)
+		result.Initialize(renderer.Graphics(), renderer.Graphics().Display(), theme)
 		result.graphics.SetDirtyTracking(False)
 		Return result
 	End Function
