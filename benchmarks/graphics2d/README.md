@@ -489,3 +489,62 @@ compared with 23.45 ms drawing directly. These timings include traversal,
 clipping and raster work together. Small updates such as the progress bar
 reached the same refresh boundary in both modes.
 [Per-frame timings, copy counts and hashes](results/esp32_s31_korvo_1_2026-11-29_strip_scanout.log).
+
+### Korvo-1 dashboard strip-height profile
+
+Build `profile_strip_esp32_s31_korvo_1.bmx` for the same board with
+`-r -heap-region psram -heap 512k`. Each pass replays the status prelude of
+the ten-case suite before measuring the dashboard tick and full redraw.
+The first sweep times the usual render path. The second sweep instruments
+the widget tree and backing raster. Both sweep direct PSRAM and 24-, 48-
+and 96-row internal SRAM strips in that order. All cases use the two PSRAM
+scanout buffers, two warmups, seven samples, a VSYNC-aligned start and one
+swap per update. The 112 measured framebuffer hashes, dirty region counts
+and pixel counts matched their corresponding samples from the ten-case suite.
+
+Means below are milliseconds. Render includes strip setup, clear and copies.
+Update includes prepare, render and presentation through return from the swap.
+
+| Case | Strip rows | Extra SRAM (KiB) | Scene replays | Widget visits / draws | Backing raster calls | Render, probes off | Update, probes off |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| full_redraw | direct | 0 | 1 | 18 / 18 | 206 | 23.21 | 44.00 |
+| full_redraw | 24 | 37.5 | 20 | 239 / 129 | 1117 | 186.26 | 213.91 |
+| full_redraw | 48 | 75 | 10 | 126 / 71 | 605 | 110.42 | 128.76 |
+| full_redraw | 96 | 150 | 5 | 71 / 47 | 437 | 80.31 | 100.89 |
+| dashboard_tick | direct | 0 | 6 | 56 / 21 | 61 | 18.42 | 36.33 |
+| dashboard_tick | 24 | 37.5 | 33 | 324 / 123 | 423 | 141.21 | 165.61 |
+| dashboard_tick | 48 | 75 | 18 | 174 / 66 | 226 | 82.83 | 104.84 |
+| dashboard_tick | 96 | 150 | 10 | 98 / 37 | 117 | 53.82 | 76.76 |
+
+The instrumented render time splits into the following exclusive costs.
+Tree walk is scene time outside timed widget visibility, bounds, container
+viewport and paint calls. UI clip covers those visibility, bounds and container
+viewport operations. Widget paint covers widget/overlay/focus drawing above
+the backing raster, including primitive dispatch, text preparation, Graphics2D
+clipping and probe bookkeeping. Raster times the actual buffer drawing calls,
+including their own clipping and geometry. Clear times each strip reset.
+Other covers everything remaining in Render outside scene, clear and copy,
+including strip setup and dirty-region publication. Arc is a subset of raster.
+Timing small operations adds overhead, visible by comparing the instrumented
+sum with the probes-off render column. Use the breakdown for attribution
+within the instrumented sweep.
+
+| Case | Rows | Tree walk | UI clip | Widget paint | Raster | Clear | Copy | Other | Instrumented sum | Of raster, arc |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| full_redraw | direct | 0.43 | 0.67 | 6.23 | 18.94 | 0.00 | 0.00 | 0.43 | 26.71 | 6.03 |
+| full_redraw | 24 | 4.05 | 5.08 | 91.48 | 101.03 | 8.98 | 9.32 | 12.19 | 232.13 | 68.11 |
+| full_redraw | 48 | 2.38 | 2.98 | 43.38 | 55.00 | 6.48 | 9.03 | 7.65 | 126.91 | 34.18 |
+| full_redraw | 96 | 1.41 | 1.73 | 33.62 | 39.78 | 5.19 | 9.61 | 4.49 | 95.83 | 22.84 |
+| dashboard_tick | direct | 0.93 | 1.17 | 4.44 | 14.52 | 0.00 | 0.00 | 1.02 | 22.09 | 5.53 |
+| dashboard_tick | 24 | 5.01 | 5.82 | 44.84 | 81.93 | 14.73 | 4.82 | 16.66 | 173.81 | 61.83 |
+| dashboard_tick | 48 | 2.74 | 3.33 | 21.01 | 44.05 | 11.41 | 4.72 | 9.31 | 96.56 | 31.00 |
+| dashboard_tick | 96 | 1.64 | 1.95 | 12.31 | 25.07 | 10.11 | 4.55 | 7.08 | 62.72 | 15.63 |
+
+Each full redraw copied 768,000 bytes. Each six-region tick copied 336,184
+bytes. Taller strips reduced scene and primitive call counts while copy time
+stayed near 9 ms and 5 ms respectively. The gauge arc is particularly sensitive
+to replay. Its raster routine computes endpoints for every segment and ring,
+then clips the resulting lines. An intersecting strip can therefore repeat
+geometry for portions of the gauge outside that strip. The raster probes time
+the entire arc call, including geometry, clipping and pixel writes.
+[Per-frame profile and controls](results/esp32_s31_korvo_1_2026-11-29_strip_profile.log).
