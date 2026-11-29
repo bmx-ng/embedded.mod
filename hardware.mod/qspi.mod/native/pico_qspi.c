@@ -13,6 +13,8 @@ typedef struct {
     PIO pio;
     int sm, dma, offset;
     bool pending;
+    uint32_t frequency;
+    uint64_t deadline;
     uint clock, data, cs;
     uint32_t half_period_cycles;
     float divider;
@@ -83,6 +85,9 @@ static int write_quad(bmx_qspi_t *bus, const uint8_t *data, size_t length) {
     dma_channel_configure(bus->dma, &dma_config, &bus->pio->txf[bus->sm],
         data, length, true);
     pio_sm_set_enabled(bus->pio, bus->sm, true);
+    /* Four data lanes consume two clocks per byte. Allow twice the nominal
+       wire time plus scheduling margin before recovering a stalled transfer. */
+    bus->deadline = time_us_64() + 100000 + (4000000ULL * length) / bus->frequency;
     bus->pending = true;
     return 1;
 }
@@ -90,15 +95,22 @@ static int write_quad(bmx_qspi_t *bus, const uint8_t *data, size_t length) {
 int32_t bmx_embedded_qspi_finish(void *handle) {
     bmx_qspi_t *bus = handle;
     if (!bus || !bus->pending) return 0;
-    dma_channel_wait_for_finish_blocking(bus->dma);
+    while (dma_channel_is_busy(bus->dma) && time_us_64() < bus->deadline)
+        tight_loop_contents();
+    bool ok = !dma_channel_is_busy(bus->dma);
+    if (!ok) dma_channel_abort(bus->dma);
     const uint32_t stall = 1u << (PIO_FDEBUG_TXSTALL_LSB + bus->sm);
     bus->pio->fdebug = stall;
-    while (!(bus->pio->fdebug & stall)) tight_loop_contents();
+    bus->deadline = time_us_64() + 100000 + 32000000ULL / bus->frequency;
+    while (ok && !(bus->pio->fdebug & stall)) {
+        ok = time_us_64() < bus->deadline;
+        tight_loop_contents();
+    }
     pio_sm_set_enabled(bus->pio, bus->sm, false);
     sio_mode(bus);
     gpio_put(bus->cs, true);
     bus->pending = false;
-    return 1;
+    return ok;
 }
 
 void *bmx_embedded_qspi_create(int32_t controller, int32_t clock, int32_t io0,
@@ -114,6 +126,7 @@ void *bmx_embedded_qspi_create(int32_t controller, int32_t clock, int32_t io0,
 #if PICO_PIO_VERSION > 0
     if (pio_get_gpio_base(bus->pio) != 0) { free(bus); return NULL; }
 #endif
+    bus->frequency = frequency;
     bus->clock = clock;
     bus->data = io0;
     bus->cs = cs;
