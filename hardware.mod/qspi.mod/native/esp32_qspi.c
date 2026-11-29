@@ -10,14 +10,17 @@ typedef struct {
     spi_transaction_t queued;
     bool pending;
     int32_t max_transfer;
+    uint32_t write_override, read_override;
     spi_host_device_t host;
     spi_device_handle_t device;
 } bmx_qspi_t;
 
 void *bmx_embedded_qspi_create(int32_t controller, int32_t clock, int32_t io0,
-        int32_t io1, int32_t io2, int32_t io3, int32_t cs, uint32_t frequency, int32_t max_transfer) {
+        int32_t io1, int32_t io2, int32_t io3, int32_t cs, uint32_t frequency, int32_t max_transfer,
+        uint32_t read_frequency) {
     if (controller < 0 || controller >= SOC_SPI_PERIPH_NUM - 1 ||
-            max_transfer < 4092 || max_transfer > INT32_MAX / 8 - 4092 || !frequency || frequency > 80000000) return NULL;
+            max_transfer < 4092 || max_transfer > INT32_MAX / 8 - 4092 || !frequency || frequency > 80000000 ||
+            !read_frequency || read_frequency > 80000000) return NULL;
     int pins[] = {clock, io0, io1, io2, io3, cs};
     for (int i = 0; i < 6; ++i) {
         if (!GPIO_IS_VALID_OUTPUT_GPIO(pins[i])) return NULL;
@@ -25,6 +28,11 @@ void *bmx_embedded_qspi_create(int32_t controller, int32_t clock, int32_t io0,
     }
     bmx_qspi_t *bus = calloc(1, sizeof(*bus));
     if (!bus) return NULL;
+    // IDF retains the last override. Select the direction on every split-clock transaction.
+    if (frequency != read_frequency) {
+        bus->write_override = frequency;
+        bus->read_override = read_frequency;
+    }
     bus->max_transfer = max_transfer;
     bus->host = (spi_host_device_t)(controller + 1);
     spi_bus_config_t config = {
@@ -66,7 +74,7 @@ int32_t bmx_embedded_qspi_write(void *handle, uint32_t opcode, uint32_t address,
             (length && !data)) return 0;
     spi_transaction_t transaction = {
         .cmd = opcode, .addr = address, .length = (size_t)length * 8,
-        .tx_buffer = data, .flags = quad ? SPI_TRANS_MODE_QIO : 0,
+        .override_freq_hz = bus->write_override, .tx_buffer = data, .flags = quad ? SPI_TRANS_MODE_QIO : 0,
     };
     return spi_device_polling_transmit(bus->device, &transaction) == ESP_OK;
 }
@@ -78,7 +86,7 @@ int32_t bmx_embedded_qspi_read(void *handle, uint32_t opcode, uint32_t address,
             dummy_clocks < 0 || dummy_clocks > 255) return 0;
     spi_transaction_ext_t transaction = {
         .base = {.cmd = opcode, .addr = address, .rxlength = (size_t)length * 8,
-            .rx_buffer = data, .flags = SPI_TRANS_VARIABLE_DUMMY},
+            .override_freq_hz = bus->read_override, .rx_buffer = data, .flags = SPI_TRANS_VARIABLE_DUMMY},
         .dummy_bits = dummy_clocks,
     };
     return spi_device_polling_transmit(bus->device, &transaction.base) == ESP_OK;
@@ -91,7 +99,7 @@ int32_t bmx_embedded_qspi_begin_quad(void *handle, uint32_t opcode, uint32_t add
             length <= 0 || length > bus->max_transfer) return 0;
     bus->queued = (spi_transaction_t){
         .cmd = opcode, .addr = address, .length = (size_t)length * 8,
-        .tx_buffer = data, .flags = SPI_TRANS_MODE_QIO | SPI_TRANS_DMA_BUFFER_ALIGN_MANUAL,
+        .override_freq_hz = bus->write_override, .tx_buffer = data, .flags = SPI_TRANS_MODE_QIO | SPI_TRANS_DMA_BUFFER_ALIGN_MANUAL,
     };
     if (spi_device_queue_trans(bus->device, &bus->queued, portMAX_DELAY) != ESP_OK) return 0;
     bus->pending = true;

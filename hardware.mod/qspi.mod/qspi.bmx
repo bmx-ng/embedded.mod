@@ -72,9 +72,9 @@ End Type
 Private
 Extern "C"
 ?esp32
-	Function _QSPICreate:Byte Ptr(controller:Int, clockPin:Int, io0:Int, io1:Int, io2:Int, io3:Int, chipSelect:Int, frequency:UInt, maxTransferBytes:Int) = "bmx_embedded_qspi_create"
+	Function _QSPICreate:Byte Ptr(controller:Int, clockPin:Int, io0:Int, io1:Int, io2:Int, io3:Int, chipSelect:Int, frequency:UInt, maxTransferBytes:Int, readFrequency:UInt) = "bmx_embedded_qspi_create"
 ?pico
-	Function _QSPICreate:Byte Ptr(controller:Int, clockPin:Int, io0:Int, io1:Int, io2:Int, io3:Int, chipSelect:Int, frequency:UInt) = "bmx_embedded_qspi_create"
+	Function _QSPICreate:Byte Ptr(controller:Int, clockPin:Int, io0:Int, io1:Int, io2:Int, io3:Int, chipSelect:Int, frequency:UInt, readFrequency:UInt) = "bmx_embedded_qspi_create"
 ?esp32 Or pico
 	Function _QSPIWrite:Int(handle:Byte Ptr, opcode:UInt, address:UInt, data:Byte Ptr, length:Int, quad:Int) = "bmx_embedded_qspi_write"
 	Function _QSPIRead:Int(handle:Byte Ptr, opcode:UInt, address:UInt, data:Byte Ptr, length:Int, dummyClocks:Int) = "bmx_embedded_qspi_read"
@@ -145,19 +145,21 @@ param: The data line one GPIO.
 param: The data line two GPIO.
 param: The data line three GPIO.
 param: The active-low chip-select GPIO.
-param: The requested clock in hertz.
+param: Requested write clock in hertz, including queued writes.
 param: Maximum transaction size. ESP32 can reserve a larger DMA descriptor chain. Pico uses 4092 bytes.
+param: Requested read clock in hertz for the complete read transaction. Zero or omitted uses the write clock.
 returns: A bus connection, or Null if unavailable or configuration fails.
 about: On ESP32 the connection claims the selected SPI controller until Close.
 On Pico it claims a PIO state machine and DMA channel; IO0-IO3 must be
 consecutive GPIOs in ascending order.
 End Rem
-Function QSPIOpen:TQSPIBus(controller:Int, clockPin:Int, io0:Int, io1:Int, io2:Int, io3:Int, chipSelect:Int, frequency:UInt, maxTransferBytes:Int = 4092)
+Function QSPIOpen:TQSPIBus(controller:Int, clockPin:Int, io0:Int, io1:Int, io2:Int, io3:Int, chipSelect:Int, frequency:UInt, maxTransferBytes:Int = 4092, readFrequency:UInt = 0)
+	If Not readFrequency Then readFrequency = frequency
 ?esp32
-	Local handle:Byte Ptr = _QSPICreate(controller, clockPin, io0, io1, io2, io3, chipSelect, frequency, maxTransferBytes)
+	Local handle:Byte Ptr = _QSPICreate(controller, clockPin, io0, io1, io2, io3, chipSelect, frequency, maxTransferBytes, readFrequency)
 ?pico
 	If maxTransferBytes <> 4092 Then Return Null
-	Local handle:Byte Ptr = _QSPICreate(controller, clockPin, io0, io1, io2, io3, chipSelect, frequency)
+	Local handle:Byte Ptr = _QSPICreate(controller, clockPin, io0, io1, io2, io3, chipSelect, frequency, readFrequency)
 ?esp32 Or pico
 	If Not handle Then Return Null
 	Local bus:TNativeQSPIBus = New TNativeQSPIBus
