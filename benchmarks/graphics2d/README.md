@@ -391,3 +391,26 @@ All 24 final workload hashes matched the established panel readbacks. All
 twelve full RGB565 patterns passed (1,555,200 pixel comparisons, half in
 direct mode), and every timed loop reported zero managed arena allocations.
 [Raw timings and readbacks](results/baguette_s3_st77916_direct_dma_2026-11-29.log).
+
+### Direct DMA at 40 and 80 MHz on the Baguette S3
+
+The split-clock benchmark also runs direct DMA at 80 MHz with 4 MHz reads.
+The following pairs show mean milliseconds at 40 → 80 MHz and the percentage
+reduction in elapsed time. Each measurement covers twelve updates, including
+DMA completion. Both speeds use 36-row RGB565BE strips, the same scenes and
+the same 4 MHz readback configuration on the open bus. Pixel readback is
+outside the timed loops.
+
+| Max transfer bytes | Draw buffers | Graphics2D redraw | Full UI redraw | Progress bar only |
+| ---: | ---: | ---: | ---: | ---: |
+| 4,092 | 1 | 31.81 → 24.96 (21.5%) | 31.37 → 24.98 (20.4%) | 3.58 → 3.17 (11.4%) |
+| 4,092 | 2 | 34.17 → 28.07 (17.8%) | 34.08 → 28.27 (17.0%) | 3.85 → 3.44 (10.8%) |
+| 25,920 | 1 | 23.86 → 17.24 (27.7%) | 23.75 → 17.18 (27.7%) | 3.25 → 2.82 (13.2%) |
+| 25,920 | 2 | 17.33 → 14.44 (16.7%) | 19.79 → 14.43 (27.1%) | 3.49 → 3.08 (11.8%) |
+
+At each direct write clock all twelve final workload samples matched the
+reference hashes. Three patterns for each of two transfer limits gave
+777,600 pixel comparisons per clock, all correct on this board and wiring.
+All timed loops reported zero managed arena allocations. The capture also
+includes the two staged 40 MHz controls.
+[Raw timings and panel checks](results/baguette_s3_st77916_direct_dma_40_80mhz_2026-11-29.log).

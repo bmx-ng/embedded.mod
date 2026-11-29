@@ -4,14 +4,14 @@ Import "partial_ui_benchmark_core.bmx"
 Import "baguette_panel_sample.bmx"
 Import "baguette_gram_pattern.bmx"
 
-Function Run(maxTransfer:Int, direct:Int = False)
-	Local bus:TQSPIBus = QSPIOpen(0, 12, 13, 14, 16, 17, 15, 40000000, maxTransfer, 4000000)
+Function Run(maxTransfer:Int, direct:Int = False, writeHz:UInt = 40000000)
+	Local bus:TQSPIBus = QSPIOpen(0, 12, 13, 14, 16, 17, 15, writeHz, maxTransfer, 4000000)
 	If Not bus Then RuntimeError "QSPI open failed"
 	Local config:TST77916Config = TST77916Config.HD18004C18()
 	Local panel:TST77916Display = TST77916Display.Create(bus, config, 18, direct)
 	If Not panel Or Not panel.Initialize() Then RuntimeError "Panel initialization failed"
 	config.initialization = Null
-	Print "BUS,write_hz=40000000,read_hz=4000000,max_transfer=" + maxTransfer + ",direct=" + direct
+	Print "BUS,write_hz=" + writeHz + ",read_hz=4000000,max_transfer=" + maxTransfer + ",direct=" + direct
 	For Local i:Int = 1 To 3
 		CollectObjects()
 		Local seed:UInt = UInt(i) * $13579b
@@ -47,4 +47,8 @@ CollectObjects()
 Run(4092, True)
 CollectObjects()
 Run(25920, True)
+CollectObjects()
+Run(4092, True, 80000000)
+CollectObjects()
+Run(25920, True, 80000000)
 Print "BAGUETTE,done"
