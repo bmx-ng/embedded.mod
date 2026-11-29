@@ -447,3 +447,45 @@ Both modes ended with dashboard framebuffer checksum `3071686807`.
 These checks hash CPU-visible framebuffer memory. The VSYNC observations
 independently confirm that scanout was running.
 [All sample timings and checksums](results/esp32_s31_korvo_1_2026-11-29_scanout.log).
+
+### Korvo-1 SRAM strip and direct back-buffer dashboard rendering
+
+Build `strip_scanout_esp32_s31_korvo_1.bmx` with the same board and heap flags
+as the scanout launcher above. Both paths use two 800×480 RGB565 PSRAM buffers
+(1,536,000 bytes combined) and the 18 MHz RGB clock. The strip path adds
+76,800 bytes of internal SRAM. It replays the retained scene for each damaged
+strip, copies its pixels to the current PSRAM back buffer, then submits all
+dirty rectangles together for a single VSYNC swap.
+
+The board ran the direct control, the 48-row strip and the direct control again.
+Each pass used two warmups and seven measured updates per case. Each update
+started just after a VSYNC wait. Collection, the initial wait, framebuffer
+hashing and serial output were outside the timed interval. Times below are
+means in milliseconds, pooling the two direct controls. Total covers state
+update through return from presentation, including the driver's dirty-content
+preservation for the next draw. Strip render includes the measured copy time.
+
+| Dashboard case | Direct render | Strip render | Of which copy | Direct total | Strip total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| single_status | 1.79 | 4.93 | 0.21 | 27.89 | 27.86 |
+| dashboard_tick | 19.76 | 86.15 | 4.65 | 36.33 | 117.13 |
+| full_redraw | 23.45 | 98.19 | 9.33 | 44.00 | 129.14 |
+| arc_gauge | 8.19 | 50.33 | 1.54 | 29.90 | 62.21 |
+| sparkline | 5.69 | 16.33 | 2.01 | 30.63 | 30.76 |
+| progress_bar | 3.43 | 4.62 | 0.22 | 27.91 | 27.81 |
+| arc_gauge_no_ticks | 7.44 | 44.07 | 1.52 | 29.91 | 58.17 |
+| arc_gauge_no_text | 7.34 | 45.66 | 1.53 | 29.90 | 58.17 |
+| arc_gauge_arcs_only | 6.66 | 39.78 | 1.46 | 29.90 | 58.16 |
+| arc_gauge_thin_arc_only | 4.19 | 25.56 | 1.48 | 29.88 | 42.02 |
+
+All 210 measured updates recorded one swap. The full CPU-visible framebuffer
+hash, dirty region count and dirty area matched across all three passes for
+every case and sample. Each strip update copied exactly two bytes per dirty
+pixel. These checks cover framebuffer content and driver submission.
+
+Full redraw required ten strip replays and dashboard tick required eighteen.
+The full redraw spent 88.86 ms in strip rendering after subtracting the copy,
+compared with 23.45 ms drawing directly. These timings include traversal,
+clipping and raster work together. Small updates such as the progress bar
+reached the same refresh boundary in both modes.
+[Per-frame timings, copy counts and hashes](results/esp32_s31_korvo_1_2026-11-29_strip_scanout.log).
