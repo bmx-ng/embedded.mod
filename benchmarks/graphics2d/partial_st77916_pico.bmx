@@ -22,7 +22,60 @@ Type TStripScene Implements IEmbedded2DScene
 	End Method
 End Type
 
-Function Measure(display:TDisplay, divisor:Int, buffers:Int)
+Type TMeasuredDisplay Extends TDisplay
+	Field panel:TDisplay
+	Field submitTime:ULong
+	Field waitTime:ULong
+	Field submissions:Int
+
+	Method Width:Int()
+		Return panel.Width()
+	End Method
+	Method Height:Int()
+		Return panel.Height()
+	End Method
+	Method PreferredPixelFormat:Int()
+		Return panel.PreferredPixelFormat()
+	End Method
+	Method Capabilities:Int()
+		Return panel.Capabilities()
+	End Method
+	Method SetEnabled:Int(enabled:Int)
+		Return panel.SetEnabled(enabled)
+	End Method
+	Method PresentPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, x:Int, y:Int, width:Int, height:Int)
+		Local start:ULong = MonotonicMicroseconds()
+		Local result:Int = panel.PresentPixels(pixels, stride, format, x, y, width, height)
+		submitTime :+ MonotonicMicroseconds() - start
+		submissions :+ 1
+		Return result
+	End Method
+	Method PresentLocalPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, x:Int, y:Int, width:Int, height:Int)
+		Local start:ULong = MonotonicMicroseconds()
+		Local result:Int = panel.PresentLocalPixels(pixels, stride, format, x, y, width, height)
+		submitTime :+ MonotonicMicroseconds() - start
+		submissions :+ 1
+		Return result
+	End Method
+	Method BeginLocalRegion:Int(buffer:TDisplayBuffer, x:Int, y:Int, width:Int, height:Int)
+		Local start:ULong = MonotonicMicroseconds()
+		Local result:Int = panel.BeginLocalRegion(buffer, x, y, width, height)
+		submitTime :+ MonotonicMicroseconds() - start
+		submissions :+ 1
+		Return result
+	End Method
+	Method FinishLocalRegion:Int()
+		Local start:ULong = MonotonicMicroseconds()
+		Local result:Int = panel.FinishLocalRegion()
+		waitTime :+ MonotonicMicroseconds() - start
+		Return result
+	End Method
+End Type
+
+Function Measure(panel:TDisplay, divisor:Int, buffers:Int)
+	Local display:TMeasuredDisplay = New TMeasuredDisplay
+	display.panel = panel
+	display.SetOrientation(panel.Orientation())
 	Local scene:TStripScene = New TStripScene
 	Local g:TEmbedded2DContext
 	Local frame:TDisplayBuffer
@@ -55,7 +108,9 @@ Function Measure(display:TDisplay, divisor:Int, buffers:Int)
 	Local delta:UInt = ArenaAllocationCount() - allocations
 	Print "STRIP,frames=12,divisor=" + divisor + ",buffers=" + buffers + ",draw_bytes=" + drawBytes + ..
 		",payload_bytes=" + (12 * display.Width() * display.Height() * 2) + ",total_us=" + elapsed + ..
-		",scene_us=" + scene.rasterTime + ",arena_allocations=" + delta
+		",scene_us=" + scene.rasterTime + ",submit_us=" + display.submitTime + ",wait_us=" + display.waitTime + ..
+		",submissions=" + display.submissions + ",arena_allocations=" + delta + ..
+		",arena_run_high_water=" + ArenaHighWater()
 End Function
 
 Local config:TST77916Config = TST77916Config.HD18004C18()

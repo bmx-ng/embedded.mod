@@ -1,7 +1,11 @@
 SuperStrict
 Framework BRL.StandardIO
+Import Embedded.Drivers.Display.Fonts.Spleen.Size5x8
 Import Embedded.UI.Partial
 Import Embedded.Graphics2D.Commands
+
+Type TTestOverlay Extends TUIColumn
+End Type
 
 Type TAssembledDisplay Extends TDisplay
 	Field output:TDisplayBuffer
@@ -46,10 +50,16 @@ Type TAssembledDisplay Extends TDisplay
 	Method PresentLocalPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, x:Int, y:Int, width:Int, height:Int)
 		writes :+ 1
 		If writes = failAt Then Return DisplayErrorGeneric
-		Local source:TDisplayBuffer = TDisplayBuffer.CreateExternal(width, height, format, pixels, stride)
 		For Local row:Int = 0 Until height
+			Local source:Byte Ptr = pixels + row * stride
 			For Local col:Int = 0 Until width
-				output.SetPixel(x + col, y + row, source.Pixel(col, row))
+				If format = DisplayPixelFormatMono1 Then
+					output.SetPixel(x + col, y + row, UInt(source[col Shr 3] & ($80 Shr (col & 7))))
+				Else
+					Local dest:Byte Ptr = output.Pixels() + (y + row) * output.Stride() + (x + col) * 2
+					dest[0] = source[col * 2]
+					dest[1] = source[col * 2 + 1]
+				End If
 			Next
 		Next
 		Return True
@@ -69,6 +79,8 @@ Type TPartialScene Implements IEmbedded2DScene
 		g.SetClsColorValue($305080)
 		g.Cls()
 		g.SetColorValue($ff8000)
+		g.SetFont(Spleen5x8Font())
+		g.DrawText("Replay", 1, 17)
 		g.DrawLine(2, 1, 28, 26)
 		g.FillRoundRect(4, 3, 17, 19, 4)
 		g.SetColorValue($00ef10)
@@ -153,6 +165,17 @@ Function Exercise(format:Int, rotation:Int, buffers:Int)
 	Local writes:Int = display.writes
 	partial.Present()
 	If display.writes <> writes Then RuntimeError "Undamaged UI submitted pixels"
+	Local overlay:TUIColumn = New TTestOverlay
+	Local other:TUIColumn = New TTestOverlay
+	overlay.Label("A")
+	other.Label("A")
+	partial.ShowOverlay(overlay, 4, 4, 18, 15)
+	reference.ShowOverlay(other, 4, 4, 18, 15)
+	partial.Toast("Hi", 60000)
+	reference.Toast("Hi", 60000)
+	If partial.Present() <= 0 Then RuntimeError "Overlay presentation failed"
+	reference.Render()
+	Compare(display.output, reference.frame)
 	partial.SetRegionSetupCost(1)
 	partial.InvalidateRect(0, 0, 1, 1)
 	partial.InvalidateRect(2, 0, 1, 1)

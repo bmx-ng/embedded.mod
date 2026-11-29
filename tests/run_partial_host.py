@@ -8,6 +8,7 @@ root = Path(__file__).resolve().parents[1]
 modules = ("drivers.mod/display.mod/display", "drivers.mod/display.mod/font.mod/font",
            "drivers.mod/display.mod/image.mod/image", "graphics2d.mod/graphics2d", "ui.mod/ui",
            "graphics2d.mod/partial.mod/partial", "ui.mod/partial.mod/partial",
+           "drivers.mod/display.mod/fonts.mod/spleen.mod/size5x8.mod/size5x8",
            "graphics2d.mod/sprite.mod/sprite", "graphics2d.mod/commands.mod/commands")
 # A temporary namespace enables just the portable modules on desktop. The actual
 # BRL runtime and standard I/O must retain their normal desktop build conditions.
@@ -22,6 +23,8 @@ with tempfile.TemporaryDirectory(prefix="rendertest", suffix=".mod", dir=root.pa
         code = source.read_text().replace("Module Embedded.", f"Module {prefix}.")
         code = code.replace("Import Embedded.", f"Import {prefix}.").replace("\n?embedded\n", "\n?\n")
         target.write_text(code)
+        for asset in source.parent.glob("*.ebf"):
+            shutil.copy2(asset, target.parent)
         if (source.parent / "native").exists():
             shutil.copytree(source.parent / "native", target.parent / "native")
 

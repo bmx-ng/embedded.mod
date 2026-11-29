@@ -224,3 +224,6 @@ excludes the shared 4,092-byte driver staging array. Payload bytes exclude
 window commands. Scene time covers callback execution. Total time includes
 all final waits, so subtracting scene time does not measure bus occupancy.
 Arena allocations are sampled before formatting the output.
+The submit timer covers synchronous writes and queue submission, including
+wire conversion. The wait timer covers explicit queued completion calls.
+Arena high water is cumulative since boot across all configurations.
