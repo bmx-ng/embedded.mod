@@ -25,8 +25,8 @@ Extern "C"
 		bufferHeight:Int, x:Int, y:Int, width:Int, height:Int, color:UInt) = ..
 		"bmx_embedded_display_fill_mono1"
 	Function _DisplayFillRGB565(pixels:Byte Ptr, stride:Int, bufferWidth:Int, ..
-		bufferHeight:Int, x:Int, y:Int, width:Int, height:Int, color:UInt) = ..
-		"bmx_embedded_display_fill_rgb565"
+		bufferHeight:Int, format:Int, x:Int, y:Int, width:Int, height:Int, color:UInt) = ..
+		"bmx_embedded_display_fill_ordered_rgb565"
 	Function _DisplayDrawLine(pixels:Byte Ptr, stride:Int, bufferWidth:Int, ..
 		bufferHeight:Int, format:Int, x0:Int, y0:Int, x1:Int, y1:Int, color:UInt) = ..
 		"bmx_embedded_display_draw_line"
@@ -79,6 +79,11 @@ Rem
 bbdoc: 24-bit pixels stored as red, green, then blue bytes.
 End Rem
 Const DisplayPixelFormatRGB888:Int = 3
+
+Rem
+bbdoc: RGB565 raster pixels stored most-significant byte first for direct display transfers.
+End Rem
+Const DisplayPixelFormatRGB565BE:Int = 4
 
 Rem
 bbdoc: A generic display operation failure.
@@ -189,7 +194,7 @@ Function DisplayPixelFormatBits:Int(format:Int)
 	Select format
 		Case DisplayPixelFormatMono1
 			Return 1
-		Case DisplayPixelFormatRGB565
+		Case DisplayPixelFormatRGB565, DisplayPixelFormatRGB565BE
 			Return 16
 		Case DisplayPixelFormatRGB888
 			Return 24
@@ -212,7 +217,7 @@ Function DisplayMinimumStride:Int(width:Int, format:Int)
 	Select format
 		Case DisplayPixelFormatMono1
 			Return (width + 7) / 8
-		Case DisplayPixelFormatRGB565
+		Case DisplayPixelFormatRGB565, DisplayPixelFormatRGB565BE
 			Return width * 2
 		Case DisplayPixelFormatRGB888
 			Return width * 3
@@ -352,6 +357,24 @@ Type TDisplayBuffer
 	End Method
 
 	Rem
+	bbdoc: Changes the row layout of managed scratch storage without reallocating it.
+	about: The dimensions must fit in the original byte array. This reinterprets
+	existing bytes. Redraw after changing layout. Complete pending transfers
+	before changing a buffer used for DMA.
+	End Rem
+	Method SetPackedLayout:Int(width:Int, height:Int)
+		If Not storage Or width <= 0 Or height <= 0 Then Return False
+		Local bits:Int = DisplayPixelFormatBits(bufferFormat)
+		Local stride:Long = (Long(width) * bits + 7) / 8
+		If stride <= 0 Or stride > storage.Length / height Then Return False
+		bufferWidth = width
+		bufferHeight = height
+		bufferStride = Int(stride)
+		bufferSize = bufferStride * height
+		Return True
+	End Method
+
+	Rem
 	bbdoc: Retargets a buffer created by CreateExternal to equally sized storage.
 	param: A pointer to replacement storage with the same size and layout.
 	returns: True when the external buffer was retargeted successfully.
@@ -411,12 +434,13 @@ Type TDisplayBuffer
 				Else
 					pixels[offset] :& ~mask
 				End If
-			Case DisplayPixelFormatRGB565
+			Case DisplayPixelFormatRGB565, DisplayPixelFormatRGB565BE
 				offset = y * bufferStride + x * 2
 				Local red:UInt = (color Shr 19) & $1f
 				Local green:UInt = (color Shr 10) & $3f
 				Local blue:UInt = (color Shr 3) & $1f
 				Local rgb565:UInt = (red Shl 11) | (green Shl 5) | blue
+				If bufferFormat = DisplayPixelFormatRGB565BE Then rgb565 = (rgb565 Shr 8) | (rgb565 Shl 8)
 				pixels[offset] = Byte(rgb565)
 				pixels[offset + 1] = Byte(rgb565 Shr 8)
 			Case DisplayPixelFormatRGB888
@@ -445,9 +469,10 @@ Type TDisplayBuffer
 			Case DisplayPixelFormatMono1
 				offset = y * bufferStride + (x Shr 3)
 				Return (pixels[offset] & ($80 Shr (x & 7))) <> 0
-			Case DisplayPixelFormatRGB565
+			Case DisplayPixelFormatRGB565, DisplayPixelFormatRGB565BE
 				offset = y * bufferStride + x * 2
 				Local rgb565:UInt = UInt(pixels[offset]) | (UInt(pixels[offset + 1]) Shl 8)
+				If bufferFormat = DisplayPixelFormatRGB565BE Then rgb565 = (rgb565 Shr 8) | (rgb565 Shl 8)
 				Local red:UInt = (rgb565 Shr 11) & $1f
 				Local green:UInt = (rgb565 Shr 5) & $3f
 				Local blue:UInt = rgb565 & $1f
@@ -504,8 +529,8 @@ Type TDisplayBuffer
 				_DisplayFillMono1(pixels, bufferStride, bufferWidth, bufferHeight, ..
 					x0, y0, x1 - x0, y1 - y0, color)
 				Return
-			Case DisplayPixelFormatRGB565
-				_DisplayFillRGB565(pixels, bufferStride, bufferWidth, bufferHeight, ..
+			Case DisplayPixelFormatRGB565, DisplayPixelFormatRGB565BE
+				_DisplayFillRGB565(pixels, bufferStride, bufferWidth, bufferHeight, bufferFormat, ..
 					x0, y0, x1 - x0, y1 - y0, color)
 				Return
 			Case DisplayPixelFormatRGB888

@@ -112,6 +112,8 @@ Type TPartial2DRenderer Final
 	Field display:TDisplay
 	Field presenting:Int
 	Field spare:TDisplayBuffer
+	Field compact:Int
+	Field allocatedBytes:Int
 
 	Public
 	Rem
@@ -130,9 +132,11 @@ Type TPartial2DRenderer Final
 		Local strip:TDisplayBuffer = TDisplayBuffer.Create(display.Width(), rows, display.PreferredPixelFormat())
 		If Not strip Then Return Null
 		Local result:TPartial2DRenderer = CreateWithBuffer(display, strip)
+		If result Then result.compact = strip.Format() = DisplayPixelFormatRGB565BE
 		If result And buffers = 2 Then
 			result.spare = TDisplayBuffer.Create(display.Width(), rows, display.PreferredPixelFormat())
 			If Not result.spare Then Return Null
+			result.allocatedBytes :+ result.spare.Size()
 		End If
 		Return result
 	End Function
@@ -151,6 +155,7 @@ Type TPartial2DRenderer Final
 		Local result:TPartial2DRenderer = New TPartial2DRenderer
 		result.canvas = New TPartialCanvas
 		result.canvas.strip = strip
+		result.allocatedBytes = strip.Size()
 		result.canvas.canvasWidth = display.Width()
 		result.canvas.canvasHeight = display.Height()
 		result.display = display
@@ -163,8 +168,7 @@ Type TPartial2DRenderer Final
 	End Method
 
 	Method BufferBytes:Int()
-		If spare Then Return canvas.strip.Size() + spare.Size()
-		Return canvas.strip.Size()
+		Return allocatedBytes
 	End Method
 
 	Rem
@@ -200,6 +204,14 @@ Type TPartial2DRenderer Final
 		presenting = True
 		For Local row:Int = firstRow To lastRow Step canvas.strip.Height()
 			canvas.top = row
+			If compact Then
+				' Keep row starts word-aligned for DMA when the damaged width is odd.
+				Local packedWidth:Int = Min(display.Width(), columns + (columns & 1))
+				If packedWidth <> canvas.strip.Width() And Not canvas.strip.SetPackedLayout(packedWidth, canvas.strip.Height()) Then
+					result = DisplayErrorInvalidArgument
+					Exit
+				End If
+			End If
 			canvas.strip.Clear()
 			If Not context.PushState() Then
 				result = DisplayErrorInvalidArgument

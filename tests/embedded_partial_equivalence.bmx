@@ -75,6 +75,11 @@ Function Compare(actual:TDisplayBuffer, expected:TDisplayBuffer)
 	For Local y:Int = 0 Until actual.Height()
 		For Local x:Int = 0 Until actual.Width()
 			If actual.Pixel(x, y) <> expected.Pixel(x, y) Then RuntimeError "Pixel mismatch at " + x + "," + y
+			If actual.Format() = DisplayPixelFormatRGB565BE And expected.Format() = DisplayPixelFormatRGB565 Then
+				Local wire:Byte Ptr = actual.Pixels() + y * actual.Stride() + x * 2
+				Local native:Byte Ptr = expected.Pixels() + y * expected.Stride() + x * 2
+				If wire[0] <> native[1] Or wire[1] <> native[0] Then RuntimeError "Wire order mismatch"
+			End If
 		Next
 	Next
 End Function
@@ -111,7 +116,9 @@ Function Exercise(format:Int, rotation:Int, buffers:Int)
 	Local renderer:TPartial2DRenderer = TPartial2DRenderer.Create(display, rows, buffers)
 	If renderer.BufferBytes() <> DisplayMinimumStride(39, format) * rows * buffers Then RuntimeError "Strip size"
 	Local scene:TPartialScene = New TPartialScene
-	Local full:TDisplayBuffer = display.CreateBuffer()
+	Local referenceFormat:Int = format
+	If format = DisplayPixelFormatRGB565BE Then referenceFormat = DisplayPixelFormatRGB565
+	Local full:TDisplayBuffer = TDisplayBuffer.Create(display.Width(), display.Height(), referenceFormat)
 	Local g:TEmbedded2DContext = TEmbedded2DContext.Create(full, display)
 	scene.DrawScene(g, 0, 0, g.Width(), g.Height())
 	If renderer.PresentRegion(scene, 0, 0, g.Width(), g.Height()) <= 0 Then RuntimeError "Replay failed"
@@ -171,7 +178,7 @@ Function Exercise(format:Int, rotation:Int, buffers:Int)
 	Compare(display.output, full)
 	display.writes = 0
 	Local partial:TUIContext = TPartialUIContext.CreatePartial(display, rows, Null, buffers)
-	Local reference:TUIContext = TUIContext.CreateWithBuffer(display.CreateBuffer(), display)
+	Local reference:TUIContext = TUIContext.CreateWithBuffer(full, display)
 	Local live:TUIProgressBar = partial.Root().ProgressBar(0, 100, 20)
 	Local model:TUIProgressBar = reference.Root().ProgressBar(0, 100, 20)
 	display.failAt = 2
@@ -210,10 +217,27 @@ Function Exercise(format:Int, rotation:Int, buffers:Int)
 
 End Function
 
+Function CheckPackedWireLayout()
+	Local strip:TDisplayBuffer = TDisplayBuffer.Create(8, 3, DisplayPixelFormatRGB565BE)
+	Local pixels:Byte Ptr = strip.Pixels()
+	If Not strip.SetPackedLayout(5, 3) Or strip.Stride() <> 10 Or strip.Size() <> 30 Then RuntimeError "Packed pitch"
+	If strip.SetPackedLayout(9, 3) Or strip.SetPackedLayout(0, 1) Then RuntimeError "Invalid packed dimensions"
+	If strip.Pixels() <> pixels Or strip.Stride() <> 10 Then RuntimeError "Packed storage changed"
+	strip.SetPixel(4, 2, $ff0000)
+	If pixels[28] <> $f8 Or pixels[29] <> 0 Or strip.Pixel(4, 2) <> $ff0000 Then RuntimeError "Wire pixel"
+	If Not strip.SetPackedLayout(8, 3) Or strip.Size() <> 48 Then RuntimeError "Full pitch restore"
+	Local external:TDisplayBuffer = TDisplayBuffer.CreateExternal(5, 3, DisplayPixelFormatRGB565BE, pixels + 1, 11)
+	If external.SetPackedLayout(1, 1) Then RuntimeError "External storage layout changed"
+	external.Clear($00ff00)
+	If pixels[1] <> $07 Or pixels[2] <> $e0 Or external.Pixel(4, 2) <> $00ff00 Then RuntimeError "Unaligned raster"
+End Function
+
+CheckPackedWireLayout()
 For Local orientation:Int = 0 To 270 Step 90
 	For Local buffers:Int = 1 To 2
 		Exercise(DisplayPixelFormatMono1, orientation, buffers)
 		Exercise(DisplayPixelFormatRGB565, orientation, buffers)
+		Exercise(DisplayPixelFormatRGB565BE, orientation, buffers)
 	Next
 Next
 Print "Partial rendering equivalence: PASS"
