@@ -96,6 +96,11 @@ End Rem
 Const DisplayErrorInvalidArgument:Int = -5
 
 Rem
+bbdoc: The display does not implement this optional presentation operation.
+End Rem
+Const DisplayErrorUnsupportedOperation:Int = -6
+
+Rem
 bbdoc: The display accepts presentation rectangles smaller than the complete frame.
 End Rem
 Const DisplayCapabilityPartialPresent:Int = 1
@@ -129,6 +134,13 @@ Rem
 bbdoc: Compatible image copies and scaling may use a target-specific hardware engine.
 End Rem
 Const DisplayCapabilityAcceleratedBlit:Int = 64
+
+Rem
+bbdoc: Accepts a region-sized raster whose first pixel maps to a destination rectangle.
+about: Query this before allocating a partial draw buffer. Presentation is
+synchronous, so the caller may reuse the source after the call returns.
+End Rem
+Const DisplayCapabilityLocalPresent:Int = 128
 
 Rem
 bbdoc: Uses the display's unrotated native orientation.
@@ -840,6 +852,42 @@ Type TDisplay Abstract
 	End Rem
 	Method PresentPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, ..
 	x:Int, y:Int, width:Int, height:Int) Abstract
+
+	Rem
+	bbdoc: Synchronously presents a region-sized raster at a physical display position.
+	param: Pointer to the first byte of the region raster, at local pixel (0, 0).
+	param: Bytes between adjacent region rows; may exceed the minimum stride.
+	param: A DisplayPixelFormat value describing the region raster.
+	param: Physical left edge of the destination rectangle.
+	param: Physical top edge of the destination rectangle.
+	param: Width of the source and destination rectangle.
+	param: Height of the source and destination rectangle.
+	returns: A positive value on success, or a DisplayError value on failure.
+	about: Unlike PresentPixels, the pointer is the region origin. The rectangle
+	must fit entirely within the physical display. Drivers advertise support with
+	DisplayCapabilityLocalPresent. Source memory can be reused on return.
+	End Rem
+	Method PresentLocalPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, ..
+			x:Int, y:Int, width:Int, height:Int)
+		Return DisplayErrorUnsupportedOperation
+	End Method
+
+	Rem
+	bbdoc: Presents a region-sized buffer at a physical display position.
+	param: Buffer whose width and height are exactly the destination size.
+	param: Physical left edge of the destination rectangle.
+	param: Physical top edge of the destination rectangle.
+	returns: A positive value on success, or a DisplayError value on failure.
+	End Rem
+	Method PresentLocalRegion:Int(buffer:TDisplayBuffer, x:Int, y:Int)
+		If Not buffer Or Not buffer.Pixels() Then Return DisplayErrorInvalidArgument
+		Local width:Int = buffer.Width()
+		Local height:Int = buffer.Height()
+		If x < 0 Or y < 0 Or width <= 0 Or height <= 0 Or ..
+				width > Width() - x Or height > Height() - y Then Return DisplayErrorInvalidArgument
+		If Not HasCapability(DisplayCapabilityLocalPresent) Then Return DisplayErrorUnsupportedOperation
+		Return PresentLocalPixels(buffer.Pixels(), buffer.Stride(), buffer.Format(), x, y, width, height)
+	End Method
 
 	Rem
 	bbdoc: Presents a complete raster without requiring its contents to remain available for the next frame.

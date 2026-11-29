@@ -2,6 +2,8 @@ SuperStrict
 
 Import BRL.StandardIO
 Import Embedded.Drivers.Display
+Import Embedded.Drivers.Displays.ILI9341
+Import Embedded.Drivers.Displays.JD9853
 
 Type TCapabilityDisplay Extends TDisplay
 	Method Width:Int()
@@ -26,6 +28,45 @@ Type TCapabilityDisplay Extends TDisplay
 	End Method
 End Type
 
+Type TLocalDisplay Extends TCapabilityDisplay
+	Field output:TDisplayBuffer = TDisplayBuffer.Create(7, 5, DisplayPixelFormatRGB565)
+	Field submissions:Int
+
+	Method Width:Int() Override
+		Return 7
+	End Method
+
+	Method Height:Int() Override
+		Return 5
+	End Method
+
+	Method PreferredPixelFormat:Int() Override
+		Return DisplayPixelFormatRGB565
+	End Method
+
+	Method Capabilities:Int() Override
+		Return DisplayCapabilityPartialPresent | DisplayCapabilityLocalPresent
+	End Method
+
+	Method PresentLocalPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, ..
+			x:Int, y:Int, width:Int, height:Int) Override
+		If format <> DisplayPixelFormatRGB565 Then Return DisplayErrorUnsupportedFormat
+		If stride < width * 2 Then Return DisplayErrorInvalidArgument
+		For Local row:Int = 0 Until height
+			For Local column:Int = 0 Until width
+				Local source:Byte Ptr = pixels + row * stride + column * 2
+				Local value:UInt = UInt(Int(source[0]) & $ff) | (UInt(Int(source[1]) & $ff) Shl 8)
+				Local red:UInt = ((value Shr 11) & $1f) Shl 3
+				Local green:UInt = ((value Shr 5) & $3f) Shl 2
+				Local blue:UInt = (value & $1f) Shl 3
+				output.SetPixel(x + column, y + row, (red Shl 16) | (green Shl 8) | blue)
+			Next
+		Next
+		submissions :+ 1
+		Return True
+	End Method
+End Type
+
 Local passed:Int = True
 
 passed :& DisplayPixelFormatBits(DisplayPixelFormatMono1) = 1
@@ -39,6 +80,9 @@ passed :& capabilityDisplay.Capabilities() = DisplayCapabilityPartialPresent
 passed :& capabilityDisplay.HasCapability(DisplayCapabilityPartialPresent)
 passed :& Not capabilityDisplay.HasCapability(DisplayCapabilityVSync)
 passed :& Not capabilityDisplay.HasCapability(DisplayCapabilityDiscardPresent)
+passed :& Not capabilityDisplay.HasCapability(DisplayCapabilityLocalPresent)
+Local unsupportedRegion:TDisplayBuffer = TDisplayBuffer.Create(1, 1, DisplayPixelFormatMono1)
+passed :& capabilityDisplay.PresentLocalRegion(unsupportedRegion, 0, 0) = DisplayErrorUnsupportedOperation
 
 Local mono:TDisplayBuffer = TDisplayBuffer.Create(10, 4, DisplayPixelFormatMono1)
 passed :& mono <> Null And mono.Size() = 8
@@ -96,6 +140,27 @@ passed :& externalBytes[0] = 0 And externalBytes[1] = 0
 passed :& Not external.RetargetExternal(Null) And Not rgb565.RetargetExternal(Varptr replacementBytes[0])
 passed :& TDisplayBuffer.CreateExternal(3, 2, DisplayPixelFormatRGB565, ..
 	Varptr externalBytes[0], 5) = Null
+
+Local region:TDisplayBuffer = TDisplayBuffer.Create(3, 2, DisplayPixelFormatRGB565)
+region.SetPixel(0, 0, $ff0000)
+region.SetPixel(2, 1, $00ff00)
+Local localDisplay:TLocalDisplay = New TLocalDisplay
+passed :& capabilityDisplay.PresentLocalRegion(region, 0, 0) = DisplayErrorInvalidArgument
+passed :& localDisplay.PresentLocalRegion(region, 5, 0) = DisplayErrorInvalidArgument
+passed :& localDisplay.PresentLocalRegion(region, -1, 0) = DisplayErrorInvalidArgument
+passed :& localDisplay.PresentLocalRegion(region, 4, 3) > 0
+passed :& localDisplay.submissions = 1
+passed :& localDisplay.output.Pixel(4, 3) = $ff0000
+passed :& localDisplay.output.Pixel(6, 4) = $00ff00
+passed :& localDisplay.output.Pixel(0, 0) = 0
+Local paddedBytes:Byte[] = New Byte[16]
+Local padded:TDisplayBuffer = TDisplayBuffer.CreateExternal(2, 2, DisplayPixelFormatRGB565, ..
+	Varptr paddedBytes[0], 8)
+padded.SetPixel(0, 1, $0000ff)
+passed :& localDisplay.PresentLocalRegion(padded, 1, 1) > 0
+passed :& localDisplay.output.Pixel(1, 2) = $0000ff
+passed :& localDisplay.output.Pixel(2, 2) = 0
+passed :& localDisplay.submissions = 2
 
 If passed Then
 	Print "Embedded display conformance test passed"
