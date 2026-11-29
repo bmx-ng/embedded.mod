@@ -7,7 +7,8 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 modules = ("drivers.mod/display.mod/display", "drivers.mod/display.mod/font.mod/font",
            "drivers.mod/display.mod/image.mod/image", "graphics2d.mod/graphics2d", "ui.mod/ui",
-           "graphics2d.mod/partial.mod/partial", "ui.mod/partial.mod/partial")
+           "graphics2d.mod/partial.mod/partial", "ui.mod/partial.mod/partial",
+           "graphics2d.mod/sprite.mod/sprite", "graphics2d.mod/commands.mod/commands")
 # A temporary namespace enables just the portable modules on desktop. The actual
 # BRL runtime and standard I/O must retain their normal desktop build conditions.
 with tempfile.TemporaryDirectory(prefix="rendertest", suffix=".mod", dir=root.parent) as namespace, \

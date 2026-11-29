@@ -1,6 +1,7 @@
 SuperStrict
 Framework BRL.StandardIO
 Import Embedded.UI.Partial
+Import Embedded.Graphics2D.Commands
 
 Type TAssembledDisplay Extends TDisplay
 	Field output:TDisplayBuffer
@@ -91,6 +92,48 @@ Function Exercise(format:Int, rotation:Int, buffers:Int)
 	Local g:TEmbedded2DContext = TEmbedded2DContext.Create(full, display)
 	scene.DrawScene(g, 0, 0, g.Width(), g.Height())
 	If renderer.PresentRegion(scene, 0, 0, g.Width(), g.Height()) <= 0 Then RuntimeError "Replay failed"
+	Compare(display.output, full)
+	Local list:TEmbeddedDrawList = TEmbeddedDrawList.Create(3)
+	If Not list.AddRect(0, 0, g.Width(), g.Height(), $ff0000) Then RuntimeError "Background"
+	list.AddRect(2, 1, 13, 17, $000000)
+	list.AddRect(0, 6, g.Width(), 7, $00ff00)
+	If list.AddRect(0, 0, 1, 1, $ffffff) Or list.Count() <> 3 Then RuntimeError "Capacity"
+	g.SetColorValue($ff0000)
+	g.FillRect(0, 0, g.Width(), g.Height())
+	g.SetColorValue(0)
+	g.FillRect(2, 1, 13, 17)
+	g.SetColorValue($00ff00)
+	g.FillRect(0, 6, g.Width(), 7)
+	If renderer.PresentRegion(list, 0, 0, g.Width(), g.Height()) <= 0 Then RuntimeError "List replay"
+	Compare(display.output, full)
+	list.Clear()
+	If list.Count() Or Not list.AddRect(0, 0, 2, 2, 0) Then RuntimeError "Reuse"
+	Local asset:Byte[] = New Byte[44]
+	asset[0] = 69
+	asset[1] = 66
+	asset[2] = 73
+	asset[3] = 49
+	asset[4] = 1
+	asset[8] = 2
+	asset[10] = 2
+	asset[12] = DisplayPixelFormatRGB888
+	asset[16] = 6
+	asset[20] = 32
+	asset[32] = 255
+	asset[36] = 255
+	asset[40] = 255
+	Local image:TEmbeddedImage = TEmbeddedImage.Create(Varptr asset[0], asset.Length)
+	Local sheet:TEmbeddedSpriteSheet = TEmbeddedSpriteSheet.CreateGrid(image, 2, 2)
+	list.Clear()
+	list.AddRect(0, 0, g.Width(), g.Height(), $206080)
+	If Not list.AddSprite(sheet, 0, 5, 4, $ffffff, ImageFlipX, 164, 0) Then RuntimeError "Sprite append"
+	list.AddSprite(sheet, 0, 6, 4)
+	g.SetColorValue($206080)
+	g.FillRect(0, 0, g.Width(), g.Height())
+	g.SetColorValue($ffffff)
+	sheet.Draw(g, 0, 5, 4, ImageFlipX, 164, 0)
+	sheet.Draw(g, 0, 6, 4)
+	If renderer.PresentRegion(list, 0, 0, g.Width(), g.Height()) <= 0 Then RuntimeError "Sprite replay"
 	Compare(display.output, full)
 	display.writes = 0
 	Local partial:TUIContext = TPartialUIContext.CreatePartial(display, 5, Null, buffers)

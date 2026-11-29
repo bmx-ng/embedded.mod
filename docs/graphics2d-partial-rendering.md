@@ -143,3 +143,18 @@ runs asynchronously. For a 360-pixel row this is at most five rows. The bus
 retains the wire array during DMA and drains DMA and the PIO shifter before
 releasing chip select. Close waits for any outstanding write. Pico has no
 data cache on this SRAM path. ESP32 currently uses synchronous QSPI.
+
+## Retained rectangle and sprite commands
+
+Import Embedded.Graphics2D.Commands and construct TEmbeddedDrawList with a
+fixed command capacity. AddRect() records an opaque solid in root logical
+coordinates. AddSprite() records a sheet, frame index, handle location, tint,
+flip flags, opacity and key. Check each append result before presenting the
+list. A failed append preserves all previous entries. Clear() drops retained
+sheet references and reuses the same slots. Callers retain any external image
+bytes for as long as the list refers to them. Use the ordinary replay callback
+for arbitrary drawing state, nested views, text and custom primitives.
+
+DrawScene() skips entries outside the current strip and begins at the last
+opaque rectangle which covers the entire requested area. Sprites never count
+as opaque cover. Remaining commands execute in insertion order.
