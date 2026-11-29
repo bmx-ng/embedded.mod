@@ -342,3 +342,5 @@ RGB565 value (777,600 pixel comparisons). Pattern and workload readbacks ran
 outside the timers on the same open connection as their writes. All timed
 loops recorded zero managed arena allocations.
 [Raw board measurements](results/baguette_s3_st77916_split_clock_2026-11-29.log).
+
+The [RGB565 staging profile](results/baguette_s3_st77916_rgb565_staging_2026-11-29.md) compares the original byte loop and native word copy on these same workloads.
