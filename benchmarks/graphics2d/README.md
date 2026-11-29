@@ -580,3 +580,53 @@ dirty region counts, copy counts and bytes, with one swap per update.
 | dashboard_tick | 96 | 55.15 | 41.52 | 80.77 | 64.67 | 18.07 | 2.87 |
 
 [Per-frame controls and cached runs](results/esp32_s31_korvo_1_2026-11-29_arc_geometry.log).
+
+### Korvo-1 LVGL and Embedded.UI direct dashboard comparison
+
+Both dashboards run sequentially in the same firmware on the 320 MHz S31,
+using the same RGB driver, 18 MHz pixel clock and two driver-owned 800×480
+RGB565 PSRAM buffers. Both start immediately after waiting for VSYNC and
+present once per update. In LVGL DIRECT mode the launcher points one draw-buffer
+descriptor at the current physical back buffer, collects the rectangles from
+the flush callbacks, then submits one batch to the driver. The driver waits
+for the frame boundary and preserves the dirty bounding box in the next back
+buffer for both renderers.
+
+Both implementations run the nine status updates, then two warmups and seven
+measured samples per case. The LVGL version reads widget bounds from the laid-out
+Embedded.UI scene and uses matching Spleen 5×8 bitmaps at 3× and 4× scales.
+It updates all three status lamps and text colors, the gauge arc and percentage,
+the growing 64-sample history and the progress bar with the same sequence.
+LVGL uses its own arc, chart, bar and text drawing plus native invalidation.
+The software renderer uses a 96 KiB LVGL allocator pool. Embedded.UI uses the
+4 KiB arc cache, a 512 KiB managed PSRAM heap and the Korvo driver's eligible
+hardware fills. Both use the existing board build flags (native C compiled at
+`-Og`). Font storage, antialiasing and shape rasterization differ between engines.
+
+| Case | Renderer | Mean regions | Mean dirty pixels | Render (ms) | Total update (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| dashboard_tick | Embedded.UI | 6 | 168,092 | 16.79 | 36.31 |
+| dashboard_tick | LVGL 9.3.0 | 11 | 115,575 | 33.90 | 63.92 |
+| full_redraw | Embedded.UI | 1 | 384,000 | 19.09 | 44.00 |
+| full_redraw | LVGL 9.3.0 | 1 | 384,000 | 56.01 | 100.94 |
+
+Dirty pixels sum the submitted rectangle areas. Render measures the UI render
+call (LVGL includes flush-rectangle collection). Total starts before state
+mutation and ends after the swap and content preservation. GC, the initial
+VSYNC wait, logging and framebuffer hashing are outside the interval.
+The 14 Embedded.UI framebuffer hashes matched the earlier cached direct run.
+The 14 LVGL hashes matched an independent replay that forced a full redraw
+after each state update. A separate framebuffer capture confirmed matching
+dashboard layout, labels, gauge reading, history shape and bar extent.
+
+Stage the benchmark with a local [LVGL v9.3.0 release](https://github.com/lvgl/lvgl/releases/tag/v9.3.0)
+and an empty scratch directory. From the module root, run:
+
+```sh
+python3 benchmarks/graphics2d/lvgl_korvo/prepare.py /path/to/lvgl-9.3.0 /tmp/korvo-lvgl
+bmk makeapp -r -board esp32_s31_korvo_1 -heap-region psram -heap 512k -o /tmp/korvo-lvgl.bin /tmp/korvo-lvgl/compare.bmx
+```
+
+LVGL is a benchmark-only dependency. The archived sample log includes per-frame
+dirty counts, timings and hashes.
+[Paired dashboard measurements](results/esp32_s31_korvo_1_2026-11-29_lvgl_dashboard.log).
