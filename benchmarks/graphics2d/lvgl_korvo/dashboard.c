@@ -11,6 +11,30 @@
 #error Benchmark expects LVGL 9.3.0
 #endif
 
+/* The paired runs change only the native RGB565 fill callback. Count successful
+   PPA submissions so an unavailable accelerator cannot pass as hardware-on. */
+typedef int32_t fill_fn(uint8_t *, int32_t, int32_t, int32_t, int32_t, int32_t,
+                        int32_t, int32_t, uint32_t);
+extern fill_fn bmx_embedded_display_accelerate_fill_rgb565;
+extern void bmx_embedded_display_set_fill_rgb565_accelerator(fill_fn *);
+static int32_t completed_fills;
+
+static int32_t counted_fill(uint8_t *dst, int32_t stride, int32_t bw, int32_t bh,
+                            int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color) {
+    int32_t ok = bmx_embedded_display_accelerate_fill_rgb565(dst, stride, bw, bh, x, y, w, h, color);
+    if (ok) ++completed_fills;
+    return ok;
+}
+
+void korvo_set_hw_fills(int32_t enabled) {
+    completed_fills = 0;
+    bmx_embedded_display_set_fill_rgb565_accelerator(enabled ? counted_fill : NULL);
+}
+
+int32_t korvo_completed_fills(void) {
+    return completed_fills;
+}
+
 typedef struct {
     int x, y, w, h;
 } box_t;

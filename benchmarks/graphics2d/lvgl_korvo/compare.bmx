@@ -6,6 +6,8 @@ Import "lv_sources.bmx"
 Import "dashboard.c"
 
 Extern "C"
+	Function SetHardwareFills(enabled:Int) = "korvo_set_hw_fills"
+	Function CompletedFills:Int() = "korvo_completed_fills"
 	Function LVSetup(pixels:Byte Ptr, bounds:Int Ptr) = "korvo_lv_setup"
 	Function LVApply(c:Int, tick:Int) = "korvo_lv_apply"
 	Function LVRender:Int(pixels:Byte Ptr, forceFull:Int, xs:Int Ptr, ys:Int Ptr, ws:Int Ptr, hs:Int Ptr) = "korvo_lv_render"
@@ -69,7 +71,15 @@ Delay 3000
 Local panel:TESP32RGBDisplay = TESP32RGBDisplay.Create(ESP32S31Korvo1ST7262Config())
 If Not panel Or panel.FramebufferCount() <> 2 Then RuntimeError "Expected two scanout buffers"
 Local hashes:UInt[] = New UInt[21], damage:Long[] = New Long[21]
-Run(panel, 0, 0, hashes, damage, Null, True, 4096)
+For Local pass:Int = 0 To 1
+	Local enabled:Int = pass = 0
+	SetHardwareFills(enabled)
+	Print "FILLS,enabled=" + enabled
+	Run(panel, 0, pass, hashes, damage, Null, True, 4096)
+	Print "FILLS,completed=" + CompletedFills()
+	If enabled And CompletedFills() = 0 Then RuntimeError "PPA completed no fills"
+	CollectObjects()
+Next
 Local scene:TUIFrameBenchmark = TUIFrameBenchmark.Create(panel, panel.CreateBuffer())
 Local bounds:Int[] = New Int[18*4], index:Int
 RecordBounds(scene.ui.Root(), bounds, index)

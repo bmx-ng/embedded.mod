@@ -630,3 +630,44 @@ bmk makeapp -r -board esp32_s31_korvo_1 -heap-region psram -heap 512k -o /tmp/ko
 LVGL is a benchmark-only dependency. The archived sample log includes per-frame
 dirty counts, timings and hashes.
 [Paired dashboard measurements](results/esp32_s31_korvo_1_2026-11-29_lvgl_dashboard.log).
+
+### Korvo-1 dashboard at -O2 with hardware and software fills
+
+The same firmware ran Embedded.UI with its RGB565 fill accelerator enabled,
+Embedded.UI with the callback cleared, then LVGL 9.3.0 with software drawing.
+Both Embedded.UI passes used the same 4 KiB arc cache. The enabled pass counted
+480 successful PPA fills across setup, the prelude, warmups and measured frames.
+The disabled pass recorded zero. These workloads use no image blits.
+
+Use the staging and board build command above. After the initial build,
+select `CONFIG_COMPILER_OPTIMIZATION_PERF=y` in the staged board build's
+`sdkconfig` and clear `CONFIG_COMPILER_OPTIMIZATION_DEBUG`. Rebuild with the
+same command. The final optimization flag in `compile_commands.json` was
+`-O2` for all 419 LVGL and 54 other main-component C translation units,
+including the generated BlitzMax code, raster primitives and RGB driver.
+
+All times below are seven-sample means in milliseconds. The panel clock,
+dual RGB565 PSRAM buffers, one swap per update, state sequence, VSYNC start
+and timing boundaries are the same as in the preceding comparison.
+
+| Case | Renderer | Dirty pixels | Render (ms) | Total update (ms) |
+| --- | --- | ---: | ---: | ---: |
+| dashboard_tick | Embedded.UI, PPA fills | 168,092 | 14.33 | 36.30 |
+| dashboard_tick | Embedded.UI, CPU fills | 168,092 | 15.83 | 36.36 |
+| dashboard_tick | LVGL 9.3, software | 115,575 | 29.29 | 64.01 |
+| full_redraw | Embedded.UI, PPA fills | 384,000 | 17.48 | 43.98 |
+| full_redraw | Embedded.UI, CPU fills | 384,000 | 22.77 | 44.35 |
+| full_redraw | LVGL 9.3, software | 384,000 | 45.84 | 72.21 |
+
+Using CPU fills added 1.49 ms of render time to the tick and 5.29 ms to the
+full redraw. LVGL's software render took 13.46 ms longer than Embedded.UI's
+software render on the tick and 23.07 ms longer on the full redraw. Those
+differences retain about 90% and 81% of the corresponding render-time gaps
+measured with PPA fills enabled. Both Embedded.UI passes stayed within the
+same roughly 28.25 ms render deadline. LVGL reached the following refresh
+boundary in both workloads.
+
+All 42 measured samples matched the previous comparison for framebuffer hash,
+region count, submitted dirty pixels and one swap. Each LVGL hash also matched
+a separate replay from the initial state that forced a full redraw every time.
+[Per-frame timings and fill counts](results/esp32_s31_korvo_1_2026-11-29_lvgl_dashboard_o2.log).
