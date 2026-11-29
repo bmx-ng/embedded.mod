@@ -61,6 +61,8 @@ Type TST77916Display Extends TDisplay
 	Field resetPin:UInt
 	Field windowParams:Byte[4]
 	Field transferBuffer:Byte[]
+	Field capacity:Int
+	Field direct:Int
 
 	Public
 	Rem
@@ -68,13 +70,17 @@ Type TST77916Display Extends TDisplay
 	param: Open QSPI bus.
 	param: Panel-specific settings.
 	param: Active-low hardware reset GPIO.
+	param: Opt in to direct RGB565BE transfers with no wire staging allocation.
+	Direct mode requires DMA-accessible, suitably aligned source addresses,
+	and managed strip storage for queued transfers.
 	returns: The display, or Null for invalid configuration.
 	End Rem
-	Function Create:TST77916Display(bus:TQSPIBus, config:TST77916Config, resetPin:UInt)
+	Function Create:TST77916Display(bus:TQSPIBus, config:TST77916Config, resetPin:UInt, direct:Int = False)
 		If Not bus Or Not config Or config.width <= 0 Or config.height <= 0 Or ..
 				config.width > 360 Or config.height > 360 Or config.columnOffset < 0 Or config.rowOffset < 0 Or ..
 				config.columnOffset > 360 - config.width Or config.rowOffset > 360 - config.height Or ..
 				Not GPIOIsValid(resetPin) Or Not GPIOIsOutputCapable(resetPin) Then Return Null
+		If direct And Not bus.SupportsDirectQuad() Then Return Null
 		Local display:TST77916Display = New TST77916Display
 		display.bus = bus
 		display.config = config
@@ -85,7 +91,9 @@ Type TST77916Display Extends TDisplay
 		display.resetPin = resetPin
 		Local capacity:Int = Min(bus.MaxTransferBytes(), config.width * config.height * 2)
 		If capacity < config.width * 2 Then Return Null
-		display.transferBuffer = New Byte[capacity]
+		display.direct = direct
+		display.capacity = capacity
+		If Not direct Then display.transferBuffer = New Byte[capacity]
 		If Not display.SetOrientation(config.orientation) Then Return Null
 		Return display
 	End Function
@@ -99,6 +107,7 @@ Type TST77916Display Extends TDisplay
 	End Method
 
 	Method PreferredPixelFormat:Int() Override
+		If direct Then Return DisplayPixelFormatRGB565BE
 		Return DisplayPixelFormatRGB565
 	End Method
 
@@ -160,7 +169,7 @@ Type TST77916Display Extends TDisplay
 	End Rem
 	Method PresentPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, x:Int, y:Int, width:Int, height:Int) Override
 		If Not initialized Or Not pixels Or stride < displayWidth * 2 Or width <= 0 Or height <= 0 Then Return DisplayErrorInvalidArgument
-		If format <> DisplayPixelFormatRGB565 Then Return DisplayErrorUnsupportedFormat
+		If format <> PreferredPixelFormat() Then Return DisplayErrorUnsupportedFormat
 		Local x0:Int = Max(0, x)
 		Local y0:Int = Max(0, y)
 		Local x1:Int = Min(displayWidth, x + width)
@@ -176,15 +185,20 @@ Type TST77916Display Extends TDisplay
 	End Method
 
 	Method PresentLocalPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, x:Int, y:Int, width:Int, height:Int) Override
-		If format <> DisplayPixelFormatRGB565 Then Return DisplayErrorUnsupportedFormat
+		If format <> PreferredPixelFormat() Then Return DisplayErrorUnsupportedFormat
 		Return Transfer(pixels, stride, x, y, width, height, False)
 	End Method
 
 	Method BeginLocalRegion:Int(buffer:TDisplayBuffer, x:Int, y:Int, width:Int, height:Int) Override
 		If Not bus Or Not bus.SupportsQueuedQuad() Then Return DisplayErrorUnsupportedOperation
 		If Not buffer Or width > buffer.Width() Or height > buffer.Height() Then Return DisplayErrorInvalidArgument
-		If buffer.Format() <> DisplayPixelFormatRGB565 Then Return DisplayErrorUnsupportedFormat
-		Return Transfer(buffer.Pixels(), buffer.Stride(), x, y, width, height, True)
+		If buffer.Format() <> PreferredPixelFormat() Then Return DisplayErrorUnsupportedFormat
+		Local source:Byte[]
+		If direct Then
+			source = buffer.Bytes()
+			If Not source Or buffer.Pixels() <> Varptr source[0] Then Return DisplayErrorUnsupportedOperation
+		End If
+		Return Transfer(buffer.Pixels(), buffer.Stride(), x, y, width, height, True, source)
 	End Method
 
 	Method FinishLocalRegion:Int() Override
@@ -195,23 +209,42 @@ Type TST77916Display Extends TDisplay
 	End Method
 
 	Private
-	Method Transfer:Int(pixels:Byte Ptr, stride:Int, x:Int, y:Int, width:Int, height:Int, queueLast:Int)
+	Method Transfer:Int(pixels:Byte Ptr, stride:Int, x:Int, y:Int, width:Int, height:Int, queueLast:Int, source:Byte[] = Null)
 		If queued Or Not initialized Or Not pixels Or x < 0 Or y < 0 Or width <= 0 Or height <= 0 Or ..
 				width > displayWidth - x Or height > displayHeight - y Or stride < width * 2 Then Return DisplayErrorInvalidArgument
 		Local rowBytes:Int = width * 2
-		Local rowsPerTransfer:Int = transferBuffer.length / rowBytes
+		Local rowsPerTransfer:Int = capacity / rowBytes
+		If direct Then
+			If stride <> rowBytes Then
+				rowsPerTransfer = 1
+			Else If rowsPerTransfer < height And (stride & 3) And rowsPerTransfer > 1 Then
+				rowsPerTransfer :- rowsPerTransfer Mod 2
+			End If
+		End If
 		For Local py:Int = 0 Until height Step rowsPerTransfer
 			Local rows:Int = Min(rowsPerTransfer, height - py)
 			Local length:Int = rowBytes * rows
-			PackRGB565(Varptr transferBuffer[0], pixels + Size_T(py) * stride, stride, rowBytes, rows)
+			Local payload:Byte Ptr = pixels + Size_T(py) * stride
+			If Not direct Then
+				PackRGB565(Varptr transferBuffer[0], payload, stride, rowBytes, rows)
+				payload = Varptr transferBuffer[0]
+			End If
 			If Not Window($2a, columnOffset + x, columnOffset + x + width - 1) Or ..
 					Not Window($2b, rowOffset + y + py, rowOffset + y + py + rows - 1) Then Return DisplayErrorGeneric
 			If queueLast And py + rows = height Then
-				If Not bus.BeginQuadWrite($32, $2c00, transferBuffer, length) Then Return DisplayErrorGeneric
+				If direct Then
+					If Not bus.BeginQuadWriteRange($32, $2c00, source, py * stride, length) Then Return DisplayErrorGeneric
+				Else If Not bus.BeginQuadWrite($32, $2c00, transferBuffer, length) Then
+					Return DisplayErrorGeneric
+				End If
 				queued = True
 				Return True
 			End If
-			If Not bus.Write($32, $2c00, Varptr transferBuffer[0], length, True) Then Return DisplayErrorGeneric
+			If direct Then
+				If Not bus.WriteDirectQuad($32, $2c00, payload, length) Then Return DisplayErrorGeneric
+			Else If Not bus.Write($32, $2c00, payload, length, True) Then
+				Return DisplayErrorGeneric
+			End If
 		Next
 		Return True
 	End Method

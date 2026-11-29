@@ -67,16 +67,27 @@ void *bmx_embedded_qspi_create(int32_t controller, int32_t clock, int32_t io0,
     return bus;
 }
 
-int32_t bmx_embedded_qspi_write(void *handle, uint32_t opcode, uint32_t address,
-        const void *data, int32_t length, int32_t quad) {
+static int32_t polling_write(void *handle, uint32_t opcode, uint32_t address,
+        const void *data, int32_t length, uint32_t flags) {
     bmx_qspi_t *bus = handle;
     if (!bus || bus->pending || address > 0xffffff || length < 0 || length > bus->max_transfer ||
             (length && !data)) return 0;
     spi_transaction_t transaction = {
         .cmd = opcode, .addr = address, .length = (size_t)length * 8,
-        .override_freq_hz = bus->write_override, .tx_buffer = data, .flags = quad ? SPI_TRANS_MODE_QIO : 0,
+        .override_freq_hz = bus->write_override, .tx_buffer = data, .flags = flags,
     };
     return spi_device_polling_transmit(bus->device, &transaction) == ESP_OK;
+}
+
+int32_t bmx_embedded_qspi_write(void *handle, uint32_t opcode, uint32_t address,
+        const void *data, int32_t length, int32_t quad) {
+    return polling_write(handle, opcode, address, data, length, quad ? SPI_TRANS_MODE_QIO : 0);
+}
+
+int32_t bmx_embedded_qspi_write_direct(void *handle, uint32_t opcode, uint32_t address,
+        const void *data, int32_t length) {
+    return polling_write(handle, opcode, address, data, length,
+        SPI_TRANS_MODE_QIO | SPI_TRANS_DMA_BUFFER_ALIGN_MANUAL);
 }
 
 int32_t bmx_embedded_qspi_read(void *handle, uint32_t opcode, uint32_t address,

@@ -22,6 +22,29 @@ Type TQSPIBus Abstract
 		Return 4092
 	End Method
 
+	Rem
+	bbdoc: True when the bus can transmit quad payloads directly from DMA-accessible memory.
+	End Rem
+	Method SupportsDirectQuad:Int()
+		Return False
+	End Method
+
+	Rem
+	bbdoc: Synchronously sends a quad payload from suitably aligned DMA memory without a bounce buffer.
+	returns: True when the write completes. Invalid or inaccessible storage fails the transfer.
+	End Rem
+	Method WriteDirectQuad:Int(opcode:Byte, address:UInt, data:Byte Ptr, length:Int)
+		Return False
+	End Method
+
+	Rem
+	bbdoc: Queues a slice of a managed DMA-accessible array, retaining it through FinishWrite.
+	End Rem
+	Method BeginQuadWriteRange:Int(opcode:Byte, address:UInt, data:Byte[], offset:Int, length:Int)
+		If offset <> 0 Then Return False
+		Return BeginQuadWrite(opcode, address, data, length)
+	End Method
+
 	Method SupportsQueuedQuad:Int()
 		Return False
 	End Method
@@ -72,6 +95,7 @@ End Type
 Private
 Extern "C"
 ?esp32
+	Function _QSPIWriteDirect:Int(handle:Byte Ptr, opcode:UInt, address:UInt, data:Byte Ptr, length:Int) = "bmx_embedded_qspi_write_direct"
 	Function _QSPICreate:Byte Ptr(controller:Int, clockPin:Int, io0:Int, io1:Int, io2:Int, io3:Int, chipSelect:Int, frequency:UInt, maxTransferBytes:Int, readFrequency:UInt) = "bmx_embedded_qspi_create"
 ?pico
 	Function _QSPICreate:Byte Ptr(controller:Int, clockPin:Int, io0:Int, io1:Int, io2:Int, io3:Int, chipSelect:Int, frequency:UInt, readFrequency:UInt) = "bmx_embedded_qspi_create"
@@ -92,14 +116,30 @@ Type TNativeQSPIBus Extends TQSPIBus
 	End Method
 	Field pending:Byte[]
 
+	Method SupportsDirectQuad:Int() Override
+		Return handle <> Null
+	End Method
+
+	Method WriteDirectQuad:Int(opcode:Byte, address:UInt, data:Byte Ptr, length:Int) Override
+?esp32
+		Return _QSPIWriteDirect(handle, UInt(opcode) & $ff, address, data, length)
+?pico
+		Return Write(opcode, address, data, length, True)
+?esp32 Or pico
+	End Method
+
 	Method SupportsQueuedQuad:Int() Override
 		Return handle <> Null
 	End Method
 
 	Method BeginQuadWrite:Int(opcode:Byte, address:UInt, data:Byte[], length:Int) Override
-		If pending Or length <= 0 Or length > data.Length Then Return False
+		Return BeginQuadWriteRange(opcode, address, data, 0, length)
+	End Method
+
+	Method BeginQuadWriteRange:Int(opcode:Byte, address:UInt, data:Byte[], offset:Int, length:Int) Override
+		If pending Or offset < 0 Or length <= 0 Or length > data.Length - offset Then Return False
 		pending = data
-		If _QSPIBeginQuad(handle, UInt(opcode) & $ff, address, Varptr data[0], length) Then Return True
+		If _QSPIBeginQuad(handle, UInt(opcode) & $ff, address, Varptr data[offset], length) Then Return True
 		pending = Null
 		Return False
 	End Method
