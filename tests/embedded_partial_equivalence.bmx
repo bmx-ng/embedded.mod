@@ -120,6 +120,15 @@ Function Exercise(format:Int, rotation:Int, buffers:Int)
 	Compare(display.output, full)
 	list.Clear()
 	If list.Count() Or Not list.AddRect(0, 0, 2, 2, 0) Then RuntimeError "Reuse"
+	list.Clear()
+	If Not list.AddGradient(0, 0, g.Width(), g.Height(), $ff0000, $0000ff) Then RuntimeError "Gradient"
+	For Local row:Int = 0 Until g.Height()
+		Local span:Int = g.Height() - 1
+		g.SetColor((255 * (span - row) + span / 2) / span, 0, (255 * row + span / 2) / span)
+		g.FillRect(0, row, g.Width(), 1)
+	Next
+	If renderer.PresentRegion(list, 0, 0, g.Width(), g.Height()) <= 0 Then RuntimeError "Gradient replay"
+	Compare(display.output, full)
 	Local asset:Byte[] = New Byte[44]
 	asset[0] = 69
 	asset[1] = 66

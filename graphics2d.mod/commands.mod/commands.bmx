@@ -12,7 +12,7 @@ Type TSceneCommand
 	Field frame:Int
 	Field x:Int, y:Int
 	Field left:Int, top:Int, width:Int, height:Int
-	Field color:UInt
+	Field color:UInt, endColor:UInt
 	Field flags:Int, opacity:Int, key:UInt
 End Type
 
@@ -60,7 +60,18 @@ Type TEmbeddedDrawList Implements IEmbedded2DScene
 		cmd.width = width
 		cmd.height = height
 		cmd.color = color
+		cmd.endColor = color
 		used :+ 1
+		Return True
+	End Method
+
+	Rem
+	bbdoc: Appends an opaque vertical RGB gradient. The first and last rows use the endpoint colors.
+	about: A one-row rectangle uses the first color. Interpolation precedes raster-format quantization.
+	End Rem
+	Method AddGradient:Int(x:Int, y:Int, width:Int, height:Int, firstColor:UInt, lastColor:UInt)
+		If Not AddRect(x, y, width, height, firstColor) Then Return False
+		commands[used - 1].endColor = lastColor
 		Return True
 	End Method
 
@@ -104,10 +115,23 @@ Type TEmbeddedDrawList Implements IEmbedded2DScene
 			g.SetColorValue(cmd.color)
 			If cmd.sheet Then
 				cmd.sheet.Draw(g, cmd.frame, cmd.x, cmd.y, cmd.flags, cmd.opacity, cmd.key)
+			ElseIf cmd.color <> cmd.endColor And cmd.height > 1 Then
+				Local span:Int = cmd.height - 1
+				For Local row:Int = Max(cmd.top, y) Until Min(Long(cmd.top) + cmd.height, bottom)
+					Local offset:Int = row - cmd.top
+					g.SetColor(Channel(cmd.color Shr 16, cmd.endColor Shr 16, offset, span), ..
+						Channel(cmd.color Shr 8, cmd.endColor Shr 8, offset, span), ..
+						Channel(cmd.color, cmd.endColor, offset, span))
+					g.FillRect(cmd.left, row, cmd.width, 1)
+				Next
 			Else
 				g.FillRect(cmd.left, cmd.top, cmd.width, cmd.height)
 			End If
 		Next
+	End Method
+	Private
+	Method Channel:Int(first:UInt, last:UInt, offset:Int, span:Int)
+		Return Int((Long(first & 255) * (span - offset) + Long(last & 255) * offset + span / 2) / span)
 	End Method
 End Type
 ?

@@ -178,3 +178,8 @@ adding caches or another accelerator interface. Coverage fonts would require
 a new font asset encoding and blending path; masks and multi-layer shadows
 would also need separate memory budgets. Keep those as independent feature
 decisions once panel timing and available RAM are known.
+
+AddGradient() records an opaque vertical gradient in the same command slot as
+a solid rectangle. It computes each visible row from its absolute offset
+within the original gradient. The endpoints and interpolation therefore agree
+across strip boundaries, and the renderer needs no gradient image or cache.
