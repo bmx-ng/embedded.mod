@@ -227,3 +227,15 @@ Arena allocations are sampled before formatting the output.
 The submit timer covers synchronous writes and queue submission, including
 wire conversion. The wait timer covers explicit queued completion calls.
 Arena high water is cumulative since boot across all configurations.
+
+### Baguette S3 and ST77916
+
+Use `partial_st77916_baguette_s3.bmx` with the Baguette QSPI diagnostic
+wiring at 4 MHz. The Graphics2D workload matches the Pico strip comparison.
+The retained UI first paints its label and progress bar, then times twelve
+bar updates from 8 to 96. It runs twice per size, once with the full screen
+invalidated and once with just widget damage. Initial setup and the first UI
+paint are outside the timer. Rows report cumulative times in microseconds
+and submitted RGB565 payload bytes. Only synchronous writes are available on
+this ESP32 QSPI path. A 160 KiB build accommodates the strip comparisons and
+skips the full raster, whose pixel array alone needs 259,200 bytes.
