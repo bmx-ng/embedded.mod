@@ -6,7 +6,7 @@ Import Embedded.Drivers.Displays.ST77916
 Import Embedded.Hardware.QSPI
 Import Embedded.Drivers.Display.Fonts.Spleen.Size5x8
 
-Function MeasureUI(panel:TDisplay, divisor:Int, dirty:Int, drawBuffer:TDisplayBuffer = Null)
+Function MeasureUI(panel:TDisplay, divisor:Int, dirty:Int, drawBuffer:TDisplayBuffer = Null, buffers:Int = 1)
 	Local display:TMeasuredDisplay = New TMeasuredDisplay
 	display.panel = panel
 	Local theme:TUITheme = TUITheme.Dark(Spleen5x8Font())
@@ -21,7 +21,7 @@ Function MeasureUI(panel:TDisplay, divisor:Int, dirty:Int, drawBuffer:TDisplayBu
 		If drawBuffer Then
 			ui = TPartialUIContext.CreateWithRenderer(TPartial2DRenderer.CreateWithBuffer(display, drawBuffer), theme)
 		Else
-			ui = TPartialUIContext.CreatePartial(display, display.Height() / divisor, theme)
+			ui = TPartialUIContext.CreatePartial(display, display.Height() / divisor, theme, buffers)
 		End If
 	End If
 	If Not ui Then RuntimeError "UI creation failed"
@@ -32,6 +32,7 @@ Function MeasureUI(panel:TDisplay, divisor:Int, dirty:Int, drawBuffer:TDisplayBu
 	If ui.Present() <= 0 Then RuntimeError "Initial UI presentation failed"
 	display.submissions = 0
 	display.submitTime = 0
+	display.waitTime = 0
 	display.pixels = 0
 	Local allocations:UInt = ArenaAllocationCount()
 	Local start:ULong = MonotonicMicroseconds()
@@ -43,7 +44,7 @@ Function MeasureUI(panel:TDisplay, divisor:Int, dirty:Int, drawBuffer:TDisplayBu
 	Local elapsed:ULong = MonotonicMicroseconds() - start
 	Local delta:UInt = ArenaAllocationCount() - allocations
 	Print "UI,frames=12,dirty=" + dirty + ",divisor=" + divisor + ",total_us=" + elapsed + ..
-		",submit_us=" + display.submitTime + ",payload_bytes=" + display.pixels * 2 + ..
+		",buffers=" + buffers + ",wait_us=" + display.waitTime + ",submit_us=" + display.submitTime + ",payload_bytes=" + display.pixels * 2 + ..
 		",submissions=" + display.submissions + ",arena_allocations=" + delta
 	ui.Close()
 End Function

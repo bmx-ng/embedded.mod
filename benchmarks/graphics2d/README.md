@@ -236,8 +236,7 @@ The retained UI first paints its label and progress bar, then times twelve
 bar updates from 8 to 96. It runs twice per size, once with the full screen
 invalidated and once with just widget damage. Initial setup and the first UI
 paint are outside the timer. Rows report cumulative times in microseconds
-and submitted RGB565 payload bytes. Only synchronous writes are available on
-this ESP32 QSPI path.
+and submitted RGB565 payload bytes. This size sweep uses synchronous writes.
 
 Build the strip sweep with a 132 KiB managed heap. It reserves 129,600 bytes
 of static SRAM for pixels and presents 180-, 90-, 36- and 18-row views of
@@ -266,3 +265,41 @@ the bar in one transfer region and the 18-row renderer needed two. All timed
 loops recorded zero managed arena allocations. The timing includes synchronous
 presentation and wire conversion. Input latency and peak total device RAM were
 outside the scope of this run.
+
+### Baguette S3 queued DMA at 36 rows
+
+Build `async_st77916_baguette_s3.bmx` for `baguette_s3` with `-heap 204k`.
+It runs the same twelve Graphics2D scene updates, full UI redraws and
+progress-bar-only updates above. All four configurations run in one boot at
+4 MHz with managed internal SRAM strips. A single strip uses polling DMA.
+Two strips use interrupt-driven DMA and wait for the final transfer before
+returning from each presentation. No rendering thread is needed.
+
+| Draw buffers | Wire staging bytes | Draw + staging bytes | Graphics2D (ms/frame) | Full UI (ms/frame) | Progress bar (ms/frame) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 4,092 | 30,012 | 228.74 | 229.68 | 15.75 |
+| 2 | 4,092 | 55,932 | 228.61 | 228.72 | 15.96 |
+| 1 | 25,920 | 51,840 | 218.98 | 220.10 | 15.40 |
+| 2 | 25,920 | 77,760 | 212.77 | 214.86 | 15.53 |
+
+The default 4,092-byte wire buffer fits five complete 360-pixel rows. For
+36 rows the driver sends seven five-row chunks synchronously and can overlap
+only the last row with rendering. Passing 25,920 as the last argument to
+`QSPIOpen()` lets the ST77916 driver stage and submit the entire strip at
+once. A draw buffer holds native RGB565, and the separate staging buffer
+holds pixels in wire byte order. The byte totals above cover these buffers
+only. Driver state, DMA descriptors, arena overhead and UI objects are extra.
+
+With full-strip staging, queuing saved about 6 ms per Graphics2D redraw and
+5 ms per full UI redraw over polling with the same staging size. Each bar
+update fits in one strip and drains before returning, leaving no next strip
+to render while it transfers. All timed loops recorded zero managed arena
+allocations. Native allocation counts and input latency were unmeasured.
+
+After each workload, the board sampled 1,360 panel pixels, including both
+sides of strip boundaries. Hashes matched the synchronous baseline for all
+four configurations. Each case also checked a known red pixel written with
+queued DMA, conflicting operations during a pending write, single completion,
+and close with a transfer pending. Readback, collection between workloads
+and queue checks were outside the timings.
+[Raw board results](results/baguette_s3_st77916_dma_2026-11-29.log).
