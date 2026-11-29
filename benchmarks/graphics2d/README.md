@@ -839,3 +839,10 @@ the temporary clock list after explicit garbage collections. The generated
 loop held the list outside the managed root frame. The revised entry point
 calls the four cases explicitly. The capture below includes the error.
 [Serial capture](results/pico2_w_st77916_whole_strip_2026-11-29.log).
+
+The revised firmware completed all four cases through `PICO,done`. All
+24 panel sample hashes matched the first run and the four full-panel
+patterns again had zero mismatches. At 40 MHz writes and 4 MHz reads,
+one/two buffers averaged 35.54/26.51 ms for Graphics2D, 37.18/28.25 ms for
+full UI redraws and 3.81/3.92 ms for the progress update.
+[Completed rerun](results/pico2_w_st77916_whole_strip_verified_2026-11-29.log).
