@@ -237,5 +237,32 @@ bar updates from 8 to 96. It runs twice per size, once with the full screen
 invalidated and once with just widget damage. Initial setup and the first UI
 paint are outside the timer. Rows report cumulative times in microseconds
 and submitted RGB565 payload bytes. Only synchronous writes are available on
-this ESP32 QSPI path. A 160 KiB build accommodates the strip comparisons and
-skips the full raster, whose pixel array alone needs 259,200 bytes.
+this ESP32 QSPI path.
+
+Build the strip sweep with a 132 KiB managed heap. It reserves 129,600 bytes
+of static SRAM for pixels and presents 180-, 90-, 36- and 18-row views of
+that storage in one boot. The bytes reported per configuration are its usable
+draw-buffer size. The reserved pixel memory stays constant for that sweep.
+For the 360-row full-raster baseline build `full_st77916_baguette_s3.bmx`
+with a 40 KiB managed heap. It reserves a separate 259,200-byte static
+framebuffer and exercises the original full-raster APIs.
+
+On the Baguette S3, mean elapsed time per update over twelve frames was as
+follows. One full-buffer run and one strip sweep were recorded.
+[Raw device measurements](results/baguette_s3_st77916_2026-11-29.log).
+
+| Buffer rows | Usable draw bytes | Graphics2D redraw (ms) | Full UI redraw (ms) | Progress bar damage (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 360 | 259,200 | 222.9 | 223.7 | 15.3 |
+| 180 | 129,600 | 224.9 | 226.0 | 16.0 |
+| 90 | 64,800 | 225.7 | 226.6 | 15.9 |
+| 36 | 25,920 | 229.0 | 230.4 | 15.8 |
+| 18 | 12,960 | 232.6 | 234.3 | 16.9 |
+
+The 36-row buffer used 10% of the full raster's draw storage. A complete UI
+redraw took about 3% longer. Updating only the bar sent 16,128 bytes per
+frame (6.2% of a full screen) for every size. The 36-row renderer submitted
+the bar in one transfer region and the 18-row renderer needed two. All timed
+loops recorded zero managed arena allocations. The timing includes synchronous
+presentation and wire conversion. Input latency and peak total device RAM were
+outside the scope of this run.

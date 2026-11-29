@@ -47,7 +47,7 @@ Type TMeasuredDisplay Extends TDisplay
 		Local result:Int = panel.PresentPixels(pixels, stride, format, x, y, width, height)
 		submitTime :+ MonotonicMicroseconds() - start
 		submissions :+ 1
-		pixels :+ width * height
+		Self.pixels :+ width * height
 		Return result
 	End Method
 	Method PresentLocalPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, x:Int, y:Int, width:Int, height:Int)
@@ -55,7 +55,7 @@ Type TMeasuredDisplay Extends TDisplay
 		Local result:Int = panel.PresentLocalPixels(pixels, stride, format, x, y, width, height)
 		submitTime :+ MonotonicMicroseconds() - start
 		submissions :+ 1
-		pixels :+ width * height
+		Self.pixels :+ width * height
 		Return result
 	End Method
 	Method BeginLocalRegion:Int(buffer:TDisplayBuffer, x:Int, y:Int, width:Int, height:Int)
@@ -63,7 +63,7 @@ Type TMeasuredDisplay Extends TDisplay
 		Local result:Int = panel.BeginLocalRegion(buffer, x, y, width, height)
 		submitTime :+ MonotonicMicroseconds() - start
 		submissions :+ 1
-		pixels :+ width * height
+		Self.pixels :+ width * height
 		Return result
 	End Method
 	Method FinishLocalRegion:Int()
@@ -74,7 +74,7 @@ Type TMeasuredDisplay Extends TDisplay
 	End Method
 End Type
 
-Function Measure(panel:TDisplay, divisor:Int, buffers:Int)
+Function Measure(panel:TDisplay, divisor:Int, buffers:Int, drawBuffer:TDisplayBuffer = Null)
 	Local display:TMeasuredDisplay = New TMeasuredDisplay
 	display.panel = panel
 	display.SetOrientation(panel.Orientation())
@@ -84,12 +84,16 @@ Function Measure(panel:TDisplay, divisor:Int, buffers:Int)
 	Local renderer:TPartial2DRenderer
 	Local drawBytes:Int
 	If divisor = 1 Then
-		frame = display.CreateBuffer()
+		If drawBuffer Then frame = drawBuffer Else frame = display.CreateBuffer()
 		If Not frame Then RuntimeError "Full buffer allocation failed"
 		g = TEmbedded2DContext.Create(frame, display)
 		drawBytes = frame.Size()
 	Else
-		renderer = TPartial2DRenderer.Create(display, display.Height() / divisor, buffers)
+		If drawBuffer Then
+			renderer = TPartial2DRenderer.CreateWithBuffer(display, drawBuffer)
+		Else
+			renderer = TPartial2DRenderer.Create(display, display.Height() / divisor, buffers)
+		End If
 		If Not renderer Then RuntimeError "Strip configuration unavailable"
 		drawBytes = renderer.BufferBytes()
 	End If
