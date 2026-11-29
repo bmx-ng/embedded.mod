@@ -52,7 +52,7 @@ Extern "C"
 	Function _DisplayDrawArc(pixels:Byte Ptr, stride:Int, bufferWidth:Int, ..
 		bufferHeight:Int, format:Int, centerX:Int, centerY:Int, radius:Int, ..
 		startDegrees:Int, sweepDegrees:Int, lineWidth:Int, clipX:Int, clipY:Int, ..
-		clipWidth:Int, clipHeight:Int, color:UInt) = "bmx_embedded_display_draw_arc"
+		clipWidth:Int, clipHeight:Int, color:UInt, cache:Int Ptr, cacheWords:Int) = "bmx_embedded_display_draw_arc_with_cache"
 	Function _DisplayDrawRoundRect(pixels:Byte Ptr, stride:Int, bufferWidth:Int, ..
 		bufferHeight:Int, format:Int, x:Int, y:Int, width:Int, height:Int, radius:Int, ..
 		clipX:Int, clipY:Int, clipWidth:Int, clipHeight:Int, color:UInt) = ..
@@ -241,6 +241,7 @@ Type TDisplayBuffer
 	Field storage:Byte[]
 	Field externalStorage:Byte Ptr
 	Field bufferSize:Int
+	Field arcGeometry:Int[]
 
 	Public
 	Rem
@@ -663,6 +664,25 @@ Type TDisplayBuffer
 	End Method
 
 	Rem
+	bbdoc: Reserves a bounded geometry cache for repeated native arc draws on this raster.
+	param: Payload budget in bytes, rounded down to whole Ints. Zero disables caching.
+	about: Two slots hold center-relative vertices for the two most recently used
+	eligible arc shapes. Changing color, center or clipping reuses the geometry.
+	Shapes too large for a slot use ordinary arc rendering. Configure the backing
+	raster (the strip for partial rendering) before drawing. By default no cache
+	is allocated. Reconfiguring may allocate; drawing never grows the cache.
+	End Rem
+	Method SetArcCacheBudget(bytes:Int)
+		Local words:Int = Max(0, bytes / 4)
+		If arcGeometry And words = arcGeometry.Length Then Return
+		If words Then
+			arcGeometry = New Int[words]
+		Else
+			arcGeometry = Null
+		End If
+	End Method
+
+	Rem
 	bbdoc: Draws a clipped circular arc with a positive pixel width.
 	param: The centre x coordinate.
 	param: The centre y coordinate.
@@ -690,9 +710,16 @@ Type TDisplayBuffer
 		If clipY1 > bufferHeight Then clipY1 = bufferHeight
 		If clipX >= clipX1 Or clipY >= clipY1 Then Return
 		Local pixels:Byte Ptr = Pixels()
-		If pixels Then _DisplayDrawArc(pixels, bufferStride, bufferWidth, bufferHeight, ..
+		If Not pixels Then Return
+		Local cache:Int Ptr
+		Local words:Int
+		If arcGeometry Then
+			cache = Varptr arcGeometry[0]
+			words = arcGeometry.Length
+		End If
+		_DisplayDrawArc(pixels, bufferStride, bufferWidth, bufferHeight, ..
 			bufferFormat, centerX, centerY, radius, startDegrees, sweepDegrees, lineWidth, ..
-			clipX, clipY, clipX1 - clipX, clipY1 - clipY, color)
+			clipX, clipY, clipX1 - clipX, clipY1 - clipY, color, cache, words)
 	End Method
 
 	Rem

@@ -548,3 +548,35 @@ then clips the resulting lines. An intersecting strip can therefore repeat
 geometry for portions of the gauge outside that strip. The raster probes time
 the entire arc call, including geometry, clipping and pixel writes.
 [Per-frame profile and controls](results/esp32_s31_korvo_1_2026-11-29_strip_profile.log).
+
+### Korvo-1 cached gauge arc geometry
+
+The strip profile launcher also repeats both sweeps with a 4 KiB arc cache on
+the backing raster, allocated from the managed heap in PSRAM. The SRAM strip
+budgets remain 37.5, 75 and 150 KiB. To enable the cache in an application,
+call `raster.SetArcCacheBudget(4096)` once on the actual drawing buffer.
+The two slots fit the gauge track and its current value. A dashboard tick can
+replace the changed value geometry on its first draw and reuse it across the
+remaining strips. An unchanged gauge can reuse both entries across frames.
+The renderer replays the original rounded line segments and rejects segments
+whose endpoints both lie outside the same clip edge.
+
+Same-board, same-binary means in milliseconds over seven samples per case.
+Render and update times come from the uninstrumented sweeps. Arc time comes
+from separate sweeps with backing-raster probes enabled. Update includes
+VSYNC presentation and dirty-content preservation. All 224 measured updates
+matched the corresponding historical full framebuffer hashes, dirty areas,
+dirty region counts, copy counts and bytes, with one swap per update.
+
+| Case | Rows | Render uncached | Render cached | Update uncached | Update cached | Arc uncached | Arc cached |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| full_redraw | direct | 23.95 | 19.12 | 43.99 | 44.02 | 6.93 | 1.18 |
+| full_redraw | 24 | 166.86 | 97.91 | 189.69 | 129.18 | 78.76 | 3.00 |
+| full_redraw | 48 | 98.56 | 65.20 | 128.76 | 100.54 | 39.45 | 1.98 |
+| full_redraw | 96 | 72.11 | 49.66 | 100.89 | 72.67 | 26.40 | 1.60 |
+| dashboard_tick | direct | 19.59 | 16.57 | 36.31 | 36.34 | 6.34 | 2.66 |
+| dashboard_tick | 24 | 147.06 | 85.44 | 173.65 | 117.18 | 71.64 | 4.35 |
+| dashboard_tick | 48 | 85.22 | 55.84 | 112.88 | 84.66 | 35.87 | 3.36 |
+| dashboard_tick | 96 | 55.15 | 41.52 | 80.77 | 64.67 | 18.07 | 2.87 |
+
+[Per-frame controls and cached runs](results/esp32_s31_korvo_1_2026-11-29_arc_geometry.log).

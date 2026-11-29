@@ -232,11 +232,11 @@ If Not panel Or panel.FramebufferCount() <> 2 Then RuntimeError "Two scanout buf
 Local hashes:UInt[] = New UInt[UIFrameBenchmarkCaseCount * UIFrameBenchmarkSamples]
 Local damage:Long[] = New Long[hashes.Length]
 Local heights:Int[] = [0, 24, 48, 96]
-For Local pass:Int = 0 To 1
+For Local pass:Int = 0 To 3
 	For Local i:Int = 0 Until heights.Length
 		Local probe:TDashboardProbe
-		If pass Then probe = New TDashboardProbe
-		Run(panel, heights[i], pass * heights.Length + i, hashes, damage, probe, True)
+		If pass Mod 2 Then probe = New TDashboardProbe
+		Run(panel, heights[i], pass * heights.Length + i, hashes, damage, probe, True, (pass / 2) * 4096)
 		CollectObjects()
 	Next
 Next

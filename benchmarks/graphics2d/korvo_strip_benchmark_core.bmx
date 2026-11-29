@@ -87,7 +87,7 @@ Type TScanoutProbe Abstract
 	Method Report:String() Abstract
 End Type
 
-Function Run(panel:TESP32RGBDisplay, rows:Int, mode:Int, hashes:UInt[], damage:Long[], probe:TScanoutProbe = Null, focused:Int = False)
+Function Run(panel:TESP32RGBDisplay, rows:Int, mode:Int, hashes:UInt[], damage:Long[], probe:TScanoutProbe = Null, focused:Int = False, arcCacheBytes:Int = 0)
 	Local target:TScanoutTarget = New TScanoutTarget
 	target.panel = panel
 	target.back = panel.CreateBuffer()
@@ -100,6 +100,7 @@ Function Run(panel:TESP32RGBDisplay, rows:Int, mode:Int, hashes:UInt[], damage:L
 		If Not storage Or IsPSRAM(storage) Then RuntimeError "Internal strip allocation failed"
 		buffer = TDisplayBuffer.CreateExternal(target.Width(), rows, target.PreferredPixelFormat(), storage)
 	End If
+	buffer.SetArcCacheBudget(arcCacheBytes)
 	If rows Or probe Then
 		Local ui:TScanoutStripUI
 		If probe Then
@@ -122,7 +123,7 @@ Function Run(panel:TESP32RGBDisplay, rows:Int, mode:Int, hashes:UInt[], damage:L
 		bench = TUIFrameBenchmark.Create(target, target.back)
 	End If
 	If Not bench Then RuntimeError "Dashboard initialization failed"
-	Print "MODE,run=" + mode + ",strip_rows=" + rows + ",strip_bytes=" + rows * target.back.Stride()
+	Print "MODE,run=" + mode + ",strip_rows=" + rows + ",strip_bytes=" + rows * target.back.Stride() + ",arc_cache_bytes=" + arcCacheBytes
 	For Local c:Int = 0 Until UIFrameBenchmarkCaseCount
 		If focused And c > 2 Then Exit
 		bench.ConfigureCase(c)

@@ -648,12 +648,38 @@ void bmx_embedded_display_fill_round_rect(uint8_t *pixels, int32_t stride,
     }
 }
 
-void bmx_embedded_display_draw_arc(uint8_t *pixels, int32_t stride,
+static int32_t arc_offset(double direction, int32_t radius) {
+    const double value = direction * (double)radius;
+    return (int32_t)(value >= 0.0 ? value + 0.5 : value - 0.5);
+}
+
+static uint32_t pack_arc_point(int32_t x, int32_t y) {
+    return (uint32_t)(uint16_t)x | ((uint32_t)(uint16_t)y << 16);
+}
+
+static void draw_arc_vertices(uint8_t *pixels, int32_t stride, int32_t format,
+        int32_t center_x, int32_t center_y, const uint32_t *row, int32_t segments,
+        int32_t width, int32_t clip_x, int32_t clip_y, int32_t clip_x1,
+        int32_t clip_y1, uint32_t color, uint16_t rgb565) {
+    for (int32_t segment = 0; segment < segments; ++segment, row += width) {
+        for (int32_t ring = 0; ring < width; ++ring) {
+            const uint32_t a = row[ring], b = row[width + ring];
+            const int32_t x0 = center_x + (int16_t)a, x1 = center_x + (int16_t)b;
+            const int32_t y0 = center_y + (int16_t)(a >> 16), y1 = center_y + (int16_t)(b >> 16);
+            if ((y0 < clip_y && y1 < clip_y) || (y0 >= clip_y1 && y1 >= clip_y1) ||
+                (x0 < clip_x && x1 < clip_x) || (x0 >= clip_x1 && x1 >= clip_x1)) continue;
+            bmx_embedded_display_draw_clipped_line(pixels, stride, format, x0, y0, x1, y1,
+                clip_x, clip_y, clip_x1, clip_y1, color, rgb565);
+        }
+    }
+}
+
+void bmx_embedded_display_draw_arc_with_cache(uint8_t *pixels, int32_t stride,
         int32_t buffer_width, int32_t buffer_height, int32_t format,
         int32_t center_x, int32_t center_y, int32_t radius,
         int32_t start_degrees, int32_t sweep_degrees, int32_t line_width,
         int32_t clip_x, int32_t clip_y, int32_t clip_width,
-        int32_t clip_height, uint32_t color) {
+        int32_t clip_height, uint32_t color, uint32_t *cache, int32_t cache_words) {
     if (!pixels || stride <= 0 || buffer_width <= 0 || buffer_height <= 0 ||
             format < 1 || format > RGB565_BE || radius <= 0 || sweep_degrees == 0 ||
             line_width <= 0 || clip_x < 0 || clip_y < 0 || clip_width <= 0 ||
@@ -664,9 +690,39 @@ void bmx_embedded_display_draw_arc(uint8_t *pixels, int32_t stride,
     const int32_t clip_x1 = clip_x + clip_width;
     const int32_t clip_y1 = clip_y + clip_height;
     const uint16_t rgb565 = packed_rgb565(color, format);
-    const int32_t absolute_sweep = sweep_degrees < 0 ? -sweep_degrees : sweep_degrees;
+    const uint32_t absolute_sweep = sweep_degrees < 0 ? 0u - (uint32_t)sweep_degrees : (uint32_t)sweep_degrees;
     const int32_t segment_count = absolute_sweep / 5 > 0 ? absolute_sweep / 5 : 1;
     const double degrees_to_radians = 0.01745329251994329576923690768489;
+
+    /* One replacement index, then two equal slots. Each slot contains four
+       key words followed by (segments + 1) rows of packed signed x/y pairs.
+       Slots belong to the backing raster; no retained pixel or native pointer. */
+    uint32_t *vertices = NULL;
+    if (cache && cache_words >= 13 && radius <= INT16_MAX) {
+        const int32_t slot_words = (cache_words - 1) / 2;
+        if (line_width <= (slot_words - 4) / (segment_count + 1)) {
+            const int recent = (int)(cache[0] & 1u);
+            for (int i = 0; i < 2; ++i) {
+                const int index = recent ^ i;
+                uint32_t *slot = cache + 1 + index * slot_words;
+                if (slot[0] == (uint32_t)radius && slot[1] == (uint32_t)start_degrees &&
+                        slot[2] == (uint32_t)sweep_degrees && slot[3] == (uint32_t)line_width) {
+                    cache[0] = (uint32_t)index;
+                    draw_arc_vertices(pixels, stride, format, center_x, center_y, slot + 4,
+                        segment_count, line_width, clip_x, clip_y, clip_x1, clip_y1, color, rgb565);
+                    return;
+                }
+            }
+            const int index = recent ^ 1;
+            uint32_t *slot = cache + 1 + index * slot_words;
+            slot[0] = (uint32_t)radius;
+            slot[1] = (uint32_t)start_degrees;
+            slot[2] = (uint32_t)sweep_degrees;
+            slot[3] = (uint32_t)line_width;
+            cache[0] = (uint32_t)index;
+            vertices = slot + 4;
+        }
+    }
 
     double angle = (double)start_degrees * degrees_to_radians;
     double previous_cosine = cos(angle);
@@ -678,25 +734,24 @@ void bmx_embedded_display_draw_arc(uint8_t *pixels, int32_t stride,
         const double sine = sin(angle);
         for (int32_t ring = 0; ring < line_width; ++ring) {
             const int32_t ring_radius = radius - ring;
-            double value = previous_cosine * (double)ring_radius;
-            const int32_t previous_x = center_x +
-                (int32_t)(value >= 0.0 ? value + 0.5 : value - 0.5);
-            value = previous_sine * (double)ring_radius;
-            const int32_t previous_y = center_y +
-                (int32_t)(value >= 0.0 ? value + 0.5 : value - 0.5);
-            value = cosine * (double)ring_radius;
-            const int32_t x = center_x +
-                (int32_t)(value >= 0.0 ? value + 0.5 : value - 0.5);
-            value = sine * (double)ring_radius;
-            const int32_t y = center_y +
-                (int32_t)(value >= 0.0 ? value + 0.5 : value - 0.5);
-            bmx_embedded_display_draw_clipped_line(pixels, stride, format,
-                previous_x, previous_y, x, y, clip_x, clip_y, clip_x1,
-                clip_y1, color, rgb565);
+            const int32_t x = arc_offset(cosine, ring_radius);
+            const int32_t y = arc_offset(sine, ring_radius);
+            if (vertices) {
+                if (segment == 1) vertices[ring] = pack_arc_point(
+                    arc_offset(previous_cosine, ring_radius), arc_offset(previous_sine, ring_radius));
+                vertices[segment * line_width + ring] = pack_arc_point(x, y);
+            } else {
+                bmx_embedded_display_draw_clipped_line(pixels, stride, format,
+                    center_x + arc_offset(previous_cosine, ring_radius),
+                    center_y + arc_offset(previous_sine, ring_radius),
+                    center_x + x, center_y + y, clip_x, clip_y, clip_x1, clip_y1, color, rgb565);
+            }
         }
         previous_cosine = cosine;
         previous_sine = sine;
     }
+    if (vertices) draw_arc_vertices(pixels, stride, format, center_x, center_y, vertices,
+        segment_count, line_width, clip_x, clip_y, clip_x1, clip_y1, color, rgb565);
 }
 
 void bmx_embedded_display_draw_mono1_mask(uint8_t *pixels, int32_t stride,
