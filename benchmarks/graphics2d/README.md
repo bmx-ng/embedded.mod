@@ -846,3 +846,28 @@ patterns again had zero mismatches. At 40 MHz writes and 4 MHz reads,
 one/two buffers averaged 35.54/26.51 ms for Graphics2D, 37.18/28.25 ms for
 full UI redraws and 3.81/3.92 ms for the progress update.
 [Completed rerun](results/pico2_w_st77916_whole_strip_verified_2026-11-29.log).
+
+### Pico 2 W direct wire-order DMA at 40 MHz
+
+The ST77916 direct option renders into RGB565BE strips. Pico DMA reads
+the strip storage directly. The queued path keeps the managed source
+alive through completion. Both modes used a 25,920-byte transfer limit,
+36-row buffers, 40 MHz writes and 4 MHz reads. Direct mode saved the
+25,920-byte staging array in both buffer configurations.
+
+Mean ms per update, including DMA completion. The firmware ran staged,
+direct, direct and staged cases, each with twelve updates per workload
+and buffer count (24 updates per reported mean).
+
+| Workload | Staged, one | Direct, one | Staged, two | Direct, two |
+| --- | ---: | ---: | ---: | ---: |
+| Graphics2D redraw | 34.12 | 31.71 | 24.63 | 22.90 |
+| Full UI redraw | 35.30 | 33.07 | 27.23 | 25.12 |
+| Progress update | 3.45 | 3.88 | 3.59 | 4.24 |
+
+All 24 panel sample hashes in the 40 MHz comparison matched their
+references. The four full-panel patterns had zero mismatches across 518,400
+RGB565 pixels. Panel reads followed the timed loops, which each reported
+zero managed arena allocations. The capture includes the preceding staged
+4 MHz and 16 MHz controls.
+[USB capture](results/pico2_w_st77916_direct_dma_40mhz_2026-11-29.log).
