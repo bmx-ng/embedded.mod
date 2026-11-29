@@ -5,7 +5,7 @@ SuperStrict
 Rem
 bbdoc: Portable quad-SPI command and data transport for embedded peripherals.
 about: Eight-bit command and 24-bit address phases use one data line. Payloads
-can use one or four lines. Transactions complete before returning.
+can use one or four lines. Write and Read complete before returning. BeginQuadWrite supports one pending DMA transfer.
 End Rem
 Module Embedded.Hardware.QSPI
 ?esp32
@@ -15,16 +15,22 @@ Import "native/pico_qspi.c"
 ?embedded
 
 Rem
-bbdoc: A synchronous quad-SPI peripheral connection.
+bbdoc: A quad-SPI peripheral connection with optional queued writes.
 End Rem
 Type TQSPIBus Abstract
+	Method MaxTransferBytes:Int()
+		Return 4092
+	End Method
+
 	Method SupportsQueuedQuad:Int()
 		Return False
 	End Method
 
 	Rem
 	bbdoc: Starts a single quad write. Keep the source unchanged until FinishWrite returns.
-	about: On success the bus retains the managed array. Close drains an outstanding write.
+	about: On success the bus retains the managed array. ESP32 requires DMA-accessible
+	aligned source storage for queued writes. An unsuitable array fails at submission.
+	Close drains an outstanding write.
 	End Rem
 	Method BeginQuadWrite:Int(opcode:Byte, address:UInt, data:Byte[], length:Int)
 		Return False
@@ -65,20 +71,25 @@ End Type
 ?esp32 Or pico
 Private
 Extern "C"
+?esp32
+	Function _QSPICreate:Byte Ptr(controller:Int, clockPin:Int, io0:Int, io1:Int, io2:Int, io3:Int, chipSelect:Int, frequency:UInt, maxTransferBytes:Int) = "bmx_embedded_qspi_create"
+?pico
 	Function _QSPICreate:Byte Ptr(controller:Int, clockPin:Int, io0:Int, io1:Int, io2:Int, io3:Int, chipSelect:Int, frequency:UInt) = "bmx_embedded_qspi_create"
+?esp32 Or pico
 	Function _QSPIWrite:Int(handle:Byte Ptr, opcode:UInt, address:UInt, data:Byte Ptr, length:Int, quad:Int) = "bmx_embedded_qspi_write"
 	Function _QSPIRead:Int(handle:Byte Ptr, opcode:UInt, address:UInt, data:Byte Ptr, length:Int, dummyClocks:Int) = "bmx_embedded_qspi_read"
 	Function _QSPIClose(handle:Byte Ptr) = "bmx_embedded_qspi_close"
-End Extern
 
-?pico
-Extern "C"
 	Function _QSPIBeginQuad:Int(handle:Byte Ptr, opcode:UInt, address:UInt, data:Byte Ptr, length:Int) = "bmx_embedded_qspi_begin_quad"
 	Function _QSPIFinish:Int(handle:Byte Ptr) = "bmx_embedded_qspi_finish"
 End Extern
 ?esp32 Or pico
 Type TNativeQSPIBus Extends TQSPIBus
-?pico
+	Field transferLimit:Int
+
+	Method MaxTransferBytes:Int() Override
+		Return transferLimit
+	End Method
 	Field pending:Byte[]
 
 	Method SupportsQueuedQuad:Int() Override
@@ -113,9 +124,7 @@ Type TNativeQSPIBus Extends TQSPIBus
 	Method Close() Override
 		If handle Then _QSPIClose(handle)
 		handle = Null
-?pico
 		pending = Null
-?esp32 Or pico
 	End Method
 
 	Method Delete()
@@ -137,17 +146,23 @@ param: The data line two GPIO.
 param: The data line three GPIO.
 param: The active-low chip-select GPIO.
 param: The requested clock in hertz.
+param: Maximum transaction size. ESP32 can reserve a larger DMA descriptor chain. Pico uses 4092 bytes.
 returns: A bus connection, or Null if unavailable or configuration fails.
 about: On ESP32 the connection claims the selected SPI controller until Close.
 On Pico it claims a PIO state machine and DMA channel; IO0-IO3 must be
 consecutive GPIOs in ascending order.
 End Rem
-Function QSPIOpen:TQSPIBus(controller:Int, clockPin:Int, io0:Int, io1:Int, io2:Int, io3:Int, chipSelect:Int, frequency:UInt)
-?esp32 Or pico
+Function QSPIOpen:TQSPIBus(controller:Int, clockPin:Int, io0:Int, io1:Int, io2:Int, io3:Int, chipSelect:Int, frequency:UInt, maxTransferBytes:Int = 4092)
+?esp32
+	Local handle:Byte Ptr = _QSPICreate(controller, clockPin, io0, io1, io2, io3, chipSelect, frequency, maxTransferBytes)
+?pico
+	If maxTransferBytes <> 4092 Then Return Null
 	Local handle:Byte Ptr = _QSPICreate(controller, clockPin, io0, io1, io2, io3, chipSelect, frequency)
+?esp32 Or pico
 	If Not handle Then Return Null
 	Local bus:TNativeQSPIBus = New TNativeQSPIBus
 	bus.handle = handle
+	bus.transferLimit = maxTransferBytes
 	Return bus
 ?embedded And Not esp32 And Not pico
 	Return Null

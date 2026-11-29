@@ -76,7 +76,9 @@ Type TST77916Display Extends TDisplay
 		display.columnOffset = config.columnOffset
 		display.rowOffset = config.rowOffset
 		display.resetPin = resetPin
-		display.transferBuffer = New Byte[4092]
+		Local capacity:Int = Min(bus.MaxTransferBytes(), config.width * config.height * 2)
+		If capacity < config.width * 2 Then Return Null
+		display.transferBuffer = New Byte[capacity]
 		If Not display.SetOrientation(config.orientation) Then Return Null
 		Return display
 	End Function
