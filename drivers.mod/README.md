@@ -360,7 +360,13 @@ four touch signals disconnected for these LCD tests. Build either fixture
 with `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano -heap-region psram -heap 512k <fixture.bmx>`.
 Expect red, green, blue, and white bands, upright text, a continuous inner
 border, and clipped edge marks. The physical rounded corners cut off the
-outer border at its corners. Hardware validation is pending.
+outer border at its corners.
+
+On the Waveshare ESP32-P4-NANO (ESP32-P4 rev 3.1) at 10 MHz SPI, the
+static diagnostic showed the expected colours, upright text, a complete
+inner border, and correctly clipped edge marks. The Graphics2D animation
+reported 58–59 frames per second over five one-second samples. Visual
+confirmation of the animation is pending.
 
 ### ST7796 SPI colour displays
 
