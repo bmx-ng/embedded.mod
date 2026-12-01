@@ -20,6 +20,10 @@ Const CST816DefaultAddress:UInt = $15
 Const CST816SChipId:Int = $b4
 Const CST816TChipId:Int = $b5
 
+Private
+Const TransferTimeoutUs:UInt = 20000
+Public
+
 Type TCST816Touch Extends TTouchDevice
 	Private
 	Field controller:Int
@@ -34,6 +38,7 @@ Type TCST816Touch Extends TTouchDevice
 	Field active:Int
 	Field contactXPosition:Int
 	Field contactYPosition:Int
+	Field report:Byte[5]
 
 	Public
 	Rem
@@ -122,8 +127,7 @@ Type TCST816Touch Extends TTouchDevice
 		If Not GPIOTakeIRQEvents(irqPin) And GPIOGet(irqPin) Then Return active
 
 		Local register:Byte = $02
-		Local report:Byte[5]
-		If I2CWriteReadTimeout(controller, address, Varptr register, 1, Varptr report[0], 5, 5000) <> 5 Then Return -1
+		If I2CWriteReadTimeout(controller, address, Varptr register, 1, Varptr report[0], 5, TransferTimeoutUs) <> 5 Then Return -1
 		Local eventCode:Int = report[1] Shr 6
 		If eventCode = 1 Or (report[0] & $0f) = 0 Then
 			active = False
@@ -170,7 +174,7 @@ Type TCST816Touch Extends TTouchDevice
 	Private
 	Method ReadRegister:Int(register:Byte)
 		Local value:Byte
-		If I2CWriteReadTimeout(controller, address, Varptr register, 1, Varptr value, 1, 5000) <> 1 Then Return -1
+		If I2CWriteReadTimeout(controller, address, Varptr register, 1, Varptr value, 1, TransferTimeoutUs) <> 1 Then Return -1
 		Return Int(value)
 	End Method
 
@@ -178,7 +182,7 @@ Type TCST816Touch Extends TTouchDevice
 		Local data:Byte[2]
 		data[0] = register
 		data[1] = value
-		Return I2CWriteTimeout(controller, address, Varptr data[0], 2, 5000) = 2
+		Return I2CWriteTimeout(controller, address, Varptr data[0], 2, TransferTimeoutUs) = 2
 	End Method
 End Type
 ?
