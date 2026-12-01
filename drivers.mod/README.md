@@ -136,8 +136,8 @@ a fixed frame.
 The white Waveshare 1.54-inch 128x64 module on the ESP32-P4-NANO
 (ESP32-P4 rev 3.1) at 4 MHz SPI displayed both complete borders, upright
 text, and correctly clipped edge marks. The animation reported 62–63
-frames per second over five one-second samples. Visual confirmation of
-the animation is pending.
+frames per second over five one-second samples and showed no visible
+flicker or trails.
 
 ### ST7735 SPI colour displays
 
