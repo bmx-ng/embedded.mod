@@ -42,6 +42,7 @@ application configuration.
 | Module | Bus | Native raster | Included configuration |
 | --- | --- | --- | --- |
 | `Embedded.Drivers.Displays.SSD1306` | I2C | Mono1, up to 128x64 | Configurable window and 72x40 OLED preset |
+| `Embedded.Drivers.Displays.SSD1327` | SPI | 4-bit greyscale from RGB888 | Waveshare 1.32-inch 128x96 OLED preset |
 | `Embedded.Drivers.Displays.SH1107` | SPI | Mono1, up to 128x128 | Configurable window and 128x128 preset |
 | `Embedded.Drivers.Displays.CH1116` | SPI | Mono1, up to 128x64 | 128x64 preset, visual validation pending |
 | `Embedded.Drivers.Displays.ST7565` | SPI | Mono1, up to 128x64 | Configurable window and GMG12864-06D 128x64 preset |
@@ -98,6 +99,43 @@ constructor supports panels up to 128x64.
 Initialize and select the I2C controller before creating the driver. The
 application remains responsible for SDA/SCL pin routing, bus speed, and the
 panel's seven-bit address.
+
+### SSD1327 SPI greyscale displays
+
+`TSSD1327Config.Waveshare128x96()` configures the Waveshare 1.32-inch OLED
+Module (SKU 24777) for its 128x96 visible window, zero RAM offsets, normal
+output, and a 4 MHz starting SPI rate. Panel settings follow the
+[Waveshare OLED reference](https://www.waveshare.com/wiki/1.32inch_OLED_Module).
+
+The driver uses the existing RGB888 drawing format. It quantizes brightness
+to 16 levels and sends two pixels per byte over SPI. A full RGB888
+framebuffer uses 36,864 bytes and the driver uses a 512-byte transfer
+buffer. If a dirty rectangle cuts through a pixel pair, the driver sends
+both pixels from the framebuffer so the neighbouring pixel keeps its value.
+
+The [static diagnostic](../tests/hardware/display/ssd1327_p4_nano_bringup.bmx)
+and [Graphics2D animation](../tests/hardware/display/ssd1327_graphics2d_demo.bmx)
+target the Waveshare ESP32-P4-NANO. Keep the OLED in factory four-wire SPI
+mode and connect by label to the Nano's P1 header.
+
+| OLED signal | Nano signal | P1 pin |
+| --- | --- | --- |
+| VCC | 3V3 | 1 |
+| GND | GND | 6 |
+| CLK | GPIO20 | 13 |
+| DIN | GPIO21 | 15 |
+| CS | GPIO22 | 16 |
+| DC | GPIO32 | 23 |
+| RES | GPIO33 | 24 |
+
+The [shared fixture setup](../tests/hardware/display/ssd1327_p4_nano_setup.bmx)
+reserves GPIO23 as the ESP32 SPI receive pin and leaves it unwired.
+Build each fixture with
+`bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano <fixture.bmx>`.
+The static pattern should show two borders, upright text, a 16-step ramp
+from black on the left to white on the right, paired ticks with the
+brighter pixel on the left, and two marks clipped at opposite edges.
+Hardware validation is pending.
 
 ### ST7735 SPI colour displays
 
