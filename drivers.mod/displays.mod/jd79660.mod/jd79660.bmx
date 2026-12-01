@@ -179,10 +179,10 @@ Type TJD79660Display Extends TDisplay
 		If Not GPIOPut(resetPin, True) Then Return False
 		SleepMilliseconds(200)
 		If Not GPIOPut(resetPin, False) Then Return False
-		SleepMilliseconds(2)
+		SleepMicroseconds(2000)
 		If Not GPIOPut(resetPin, True) Then Return False
 		SleepMilliseconds(200)
-		If Not WaitIdle(5000) Then Return False
+		' The V1 sequence configures the controller before the first BUSY wait.
 		For Local entry:TDisplayInitCommand = EachIn initialization
 			If Not entry Or entry.delayMilliseconds < 0 Then Return False
 			Local parameters:Byte Ptr
@@ -224,12 +224,18 @@ Type TJD79660Display Extends TDisplay
 		GPIOPut(dataCommandPin, False)
 		GPIOPut(chipSelectPin, False)
 		Local ok:Int = SPIWriteBlocking(controller, Varptr opcode, 1) = 1
-		If ok And count Then
-			GPIOPut(dataCommandPin, True)
-			ok = SPIWriteBlocking(controller, parameters, count) = count
-		End If
 		GPIOPut(chipSelectPin, True)
-		Return ok
+		If Not ok Or Not count Then Return ok
+
+		' Match the reference's separate CS pulses for register parameters.
+		GPIOPut(dataCommandPin, True)
+		For Local i:Int = 0 Until count
+			GPIOPut(chipSelectPin, False)
+			ok = SPIWriteBlocking(controller, parameters + i, 1) = 1
+			GPIOPut(chipSelectPin, True)
+			If Not ok Then Return False
+		Next
+		Return True
 	End Method
 
 	Method CommandByte:Int(opcode:Byte, parameter:Byte)

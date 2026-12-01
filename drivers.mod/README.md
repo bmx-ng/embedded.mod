@@ -669,7 +669,8 @@ unwired. Build with
 `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano -heap-region psram -heap 512k <fixture.bmx>`.
 The panel may flash during the update. Check the four labelled swatches,
 upright text, borders, and clipped edge marks after it settles.
-Hardware validation is pending.
+On the ESP32-P4-NANO at 2 MHz, the V1 diagnostic completed its refresh
+and entered deep sleep after 20.6 seconds. Visual confirmation is pending.
 
 ## Touch input
 
