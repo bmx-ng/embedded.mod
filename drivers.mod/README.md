@@ -42,6 +42,9 @@ application configuration.
 | Module | Bus | Native raster | Included configuration |
 | --- | --- | --- | --- |
 | `Embedded.Drivers.Displays.SSD1306` | I2C | Mono1, up to 128x64 | Configurable window and 72x40 OLED preset |
+| `Embedded.Drivers.Displays.SSD1309` | SPI | Mono1, up to 128x64 | Waveshare 1.54-inch 128x64 OLED preset |
+| `Embedded.Drivers.Displays.SSD1315` | SPI | Mono1, up to 128x64 | Waveshare 0.96-inch 128x64 OLED preset |
+| `Embedded.Drivers.Displays.SSD1327` | SPI | 4-bit greyscale from RGB888 | Waveshare 1.32-inch 128x96 OLED preset |
 | `Embedded.Drivers.Displays.SH1107` | SPI | Mono1, up to 128x128 | Configurable window and 128x128 preset |
 | `Embedded.Drivers.Displays.CH1116` | SPI | Mono1, up to 128x64 | 128x64 preset, visual validation pending |
 | `Embedded.Drivers.Displays.ST7565` | SPI | Mono1, up to 128x64 | Configurable window and GMG12864-06D 128x64 preset |
@@ -53,6 +56,7 @@ application configuration.
 | `Embedded.Drivers.Displays.ILI9341` | SPI | RGB565 | 240x320 panel |
 | `Embedded.Drivers.Displays.GC9A01` | SPI | RGB565 | Round 240x240 panel preset |
 | `Embedded.Drivers.Displays.JD9853` | SPI | RGB565 | 240x296 panel preset |
+| `Embedded.Drivers.Displays.NV3030B` | SPI | RGB565 | Waveshare 1.5-inch rounded 240x280 IPS preset |
 
 All concrete drivers implement `TDisplay`, so Graphics2D and UI code remains
 independent of the controller. Controller modules are linked only when imported.
@@ -98,6 +102,126 @@ constructor supports panels up to 128x64.
 Initialize and select the I2C controller before creating the driver. The
 application remains responsible for SDA/SCL pin routing, bus speed, and the
 panel's seven-bit address.
+
+### SSD1309 SPI monochrome displays
+
+`TSSD1309Config.Waveshare128x64()` configures the Waveshare 1.54-inch OLED
+for a 128x64 raster with zero RAM offsets, normal output, and a 4 MHz
+starting SPI rate. The preset uses the panel settings from the
+[Waveshare OLED reference](https://www.waveshare.com/wiki/1.54inch_OLED_Module).
+The driver selects page addressing and repacks the shared Mono1 framebuffer
+as it transfers affected columns and eight-row pages. A full framebuffer
+uses 1,024 bytes. The physical panel determines the colour of lit pixels.
+
+The [static diagnostic](../tests/hardware/display/ssd1309_p4_nano_bringup.bmx)
+and [Graphics2D animation](../tests/hardware/display/ssd1309_graphics2d_demo.bmx)
+target the Waveshare ESP32-P4-NANO. Use the OLED's factory four-wire SPI
+setting and connect the signals by label to the Nano's P1 header.
+
+| OLED signal | Nano signal | P1 pin |
+| --- | --- | --- |
+| VCC | 3V3 | 1 |
+| GND | GND | 6 |
+| CLK | GPIO20 | 13 |
+| DIN | GPIO21 | 15 |
+| CS | GPIO22 | 16 |
+| DC | GPIO32 | 23 |
+| RST | GPIO33 | 24 |
+
+The [shared fixture setup](../tests/hardware/display/ssd1309_p4_nano_setup.bmx)
+reserves GPIO23 as the ESP32 SPI receive pin and leaves it unwired.
+Build each fixture with
+`bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano <fixture.bmx>`.
+Check for two complete borders, upright text and marks clipped at
+opposite edges. The animation uses partial updates to move a ball inside
+a fixed frame.
+
+The white Waveshare 1.54-inch 128x64 module on the ESP32-P4-NANO
+(ESP32-P4 rev 3.1) at 4 MHz SPI displayed both complete borders, upright
+text, and correctly clipped edge marks. The animation reported 62–63
+frames per second over five one-second samples and showed no visible
+flicker or trails.
+
+### SSD1315 SPI monochrome displays
+
+`TSSD1315Config.Waveshare128x64()` configures the Waveshare 0.96-inch SSD1315
+OLED for a 128x64 raster with zero RAM offsets, normal output, and
+4 MHz SPI. Controller settings come from the
+[Waveshare OLED reference](https://www.waveshare.com/wiki/0.96inch_OLED_Module).
+Each pixel is on or off. The physical panel determines the colour of lit
+pixels. A full Mono1 framebuffer uses 1,024 bytes. Partial presentation
+updates only the columns and eight-row pages that intersect the supplied
+region.
+
+The [static diagnostic](../tests/hardware/display/ssd1315_p4_nano_bringup.bmx)
+and [Graphics2D animation](../tests/hardware/display/ssd1315_graphics2d_demo.bmx)
+target the Waveshare ESP32-P4-NANO. Keep the OLED in its factory SPI mode.
+
+| OLED signal | Nano signal | P1 pin |
+| --- | --- | --- |
+| VCC | 3V3 | 1 |
+| GND | GND | 6 |
+| CLK | GPIO20 | 13 |
+| DIN | GPIO21 | 15 |
+| CS | GPIO22 | 16 |
+| DC | GPIO32 | 23 |
+| RES | GPIO33 | 24 |
+
+The shared [fixture setup](../tests/hardware/display/ssd1315_p4_nano_setup.bmx)
+reserves GPIO23 as the ESP32 SPI receive pin and leaves it unwired. No
+backlight connection is needed. Build each fixture with
+`bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano <fixture.bmx>`.
+Check that the static diagnostic shows both full rectangular borders,
+upright text, and two marks clipped at opposite edges. In the animation,
+watch the ball move inside the frame while the text and borders stay steady.
+
+The tested Waveshare 0.96-inch SSD1315 module glowed blue across all 64
+rows. On the Waveshare ESP32-P4-NANO (ESP32-P4 rev 3.1) at 4 MHz SPI, the
+static diagnostic displayed both borders and text. The Graphics2D ball
+moved smoothly, and the demo reported 62–63 frames per second over five
+one-second samples.
+
+### SSD1327 SPI greyscale displays
+
+`TSSD1327Config.Waveshare128x96()` configures the Waveshare 1.32-inch OLED
+Module (SKU 24777) for its 128x96 visible window, zero RAM offsets, normal
+output, and a 4 MHz starting SPI rate. Panel settings follow the
+[Waveshare OLED reference](https://www.waveshare.com/wiki/1.32inch_OLED_Module).
+
+The driver uses the existing RGB888 drawing format. It quantizes brightness
+to 16 levels and sends two pixels per byte over SPI. A full RGB888
+framebuffer uses 36,864 bytes and the driver uses a 512-byte transfer
+buffer. If a dirty rectangle cuts through a pixel pair, the driver sends
+both pixels from the framebuffer so the neighbouring pixel keeps its value.
+
+The [static diagnostic](../tests/hardware/display/ssd1327_p4_nano_bringup.bmx)
+and [Graphics2D animation](../tests/hardware/display/ssd1327_graphics2d_demo.bmx)
+target the Waveshare ESP32-P4-NANO. Keep the OLED in factory four-wire SPI
+mode and connect by label to the Nano's P1 header.
+
+| OLED signal | Nano signal | P1 pin |
+| --- | --- | --- |
+| VCC | 3V3 | 1 |
+| GND | GND | 6 |
+| CLK | GPIO20 | 13 |
+| DIN | GPIO21 | 15 |
+| CS | GPIO22 | 16 |
+| DC | GPIO32 | 23 |
+| RES | GPIO33 | 24 |
+
+The [shared fixture setup](../tests/hardware/display/ssd1327_p4_nano_setup.bmx)
+reserves GPIO23 as the ESP32 SPI receive pin and leaves it unwired.
+Build each fixture with
+`bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano <fixture.bmx>`.
+The static pattern should show two borders, upright text, a 16-step ramp
+from black on the left to white on the right, paired ticks with the
+brighter pixel on the left, and two marks clipped at opposite edges.
+
+The Waveshare 1.32-inch 128x96 SSD1327 on the ESP32-P4-NANO (ESP32-P4
+rev 3.1) at 4 MHz SPI displayed the static diagnostic correctly, including
+the 16-step greyscale ramp. The Graphics2D animation reported 59–60 frames
+per second over five one-second samples while sending partial updates.
+The larger, slower ball made its three brightness levels visible in motion.
 
 ### ST7735 SPI colour displays
 
@@ -381,6 +505,50 @@ physical corners can clip corner pixels, so inset UI elements for this panel.
 The [static diagnostic](../tests/hardware/display/jd9853_spi_bringup.bmx)
 and [Graphics2D animation](../tests/hardware/display/jd9853_graphics2d_demo.bmx)
 have been visually verified on ESP32-C6-N4.
+
+### NV3030B SPI colour displays
+
+`TNV3030BConfig.Waveshare240x280()` describes the Waveshare 1.5-inch rounded
+IPS LCD module. Its 240x280 visible raster starts at column 0 and row 20
+in the controller's 240x320 RAM. The preset uses RGB order, inverted panel
+drive, and a 10 MHz starting SPI rate. The caller selects the bus and pins.
+The RGB565 framebuffer needs 134,400 bytes. Panel register values come from
+the [Waveshare reference demo](https://www.waveshare.com/wiki/1.5inch_LCD_Module).
+
+The [static diagnostic](../tests/hardware/display/nv3030b_p4_nano_bringup.bmx)
+and [Graphics2D animation](../tests/hardware/display/nv3030b_graphics2d_demo.bmx)
+target the Waveshare ESP32-P4-NANO, using this wiring on the P1 header:
+
+| LCD signal | Nano signal | P1 pin |
+| --- | --- | --- |
+| VCC | 3V3 | 1 |
+| GND | GND | 6 |
+| CLK | GPIO20 | 13 |
+| DIN | GPIO21 | 15 |
+| CS | GPIO22 | 16 |
+| DC | GPIO32 | 23 |
+| RST | GPIO33 | 24 |
+| BL | 3V3 | 17 |
+
+Follow the LCD labels on the module. The ESP32 SPI setup requires a receive
+GPIO, so the fixtures reserve GPIO23 (P1 pin 7) and leave it unwired. The
+fixtures share their pin constants in
+[nv3030b_p4_nano_setup.bmx](../tests/hardware/display/nv3030b_p4_nano_setup.bmx).
+
+Build each fixture with `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano
+-heap-region psram -heap 512k <fixture.bmx>`. Check that the static pattern
+shows red, green, blue, and white from top to bottom, two yellow borders,
+upright text, and black marks clipped at opposite edges. The outer border
+reaches the straight edges and is cut off at the physical rounded corners.
+The inner reference border is inset 20 pixels.
+
+On the Waveshare ESP32-P4-NANO (ESP32-P4 rev 3.1) at 10 MHz, the static
+diagnostic verified colour order, text orientation, and edge clipping on
+the Waveshare 1.5-inch LCD. All four corners of the revised 20-pixel
+reference border were visible. The Graphics2D animation ran on the same
+setup and reported 58–59 frames per second over five one-second samples
+while presenting dirty regions. The ball moved smoothly inside the frame
+with no visible tearing or trails.
 
 ## Touch input
 
