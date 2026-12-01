@@ -531,8 +531,9 @@ a ball inside a fixed frame.
 On the Waveshare ESP32-P4-NANO (ESP32-P4 rev 3.1) at 10 MHz SPI, the
 Waveshare 0.71-inch LCD displayed the expected colours, upright text,
 centred ring, and correctly clipped edge marks. The Graphics2D animation
-reported 59 frames per second over five one-second samples. Visual
-confirmation of the animation is pending.
+reported 59 frames per second over five one-second samples. The ball
+moved smoothly with no visible flicker or trails, and the ring, frame,
+and text stayed steady.
 
 ### JD9853 SPI colour displays
 
