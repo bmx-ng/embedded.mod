@@ -526,7 +526,13 @@ In the static diagnostic, check that the bars are red, green, blue, and
 white from top to bottom, that the text is upright, and that the round
 border is centred. Yellow marks at the middle of the left and right
 edges should stop at the edge. The animation uses partial updates to move
-a ball inside a fixed frame. Hardware validation is pending.
+a ball inside a fixed frame.
+
+On the Waveshare ESP32-P4-NANO (ESP32-P4 rev 3.1) at 10 MHz SPI, the
+Waveshare 0.71-inch LCD displayed the expected colours, upright text,
+centred ring, and correctly clipped edge marks. The Graphics2D animation
+reported 59 frames per second over five one-second samples. Visual
+confirmation of the animation is pending.
 
 ### JD9853 SPI colour displays
 
