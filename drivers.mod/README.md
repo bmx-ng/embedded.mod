@@ -42,6 +42,7 @@ application configuration.
 | Module | Bus | Native raster | Included configuration |
 | --- | --- | --- | --- |
 | `Embedded.Drivers.Displays.SSD1306` | I2C | Mono1, up to 128x64 | Configurable window and 72x40 OLED preset |
+| `Embedded.Drivers.Displays.SSD1309` | SPI | Mono1, up to 128x64 | Waveshare 1.54-inch 128x64 OLED preset |
 | `Embedded.Drivers.Displays.SSD1315` | SPI | Mono1, up to 128x64 | Waveshare 0.96-inch 128x64 OLED preset |
 | `Embedded.Drivers.Displays.SH1107` | SPI | Mono1, up to 128x128 | Configurable window and 128x128 preset |
 | `Embedded.Drivers.Displays.CH1116` | SPI | Mono1, up to 128x64 | 128x64 preset, visual validation pending |
@@ -100,6 +101,45 @@ constructor supports panels up to 128x64.
 Initialize and select the I2C controller before creating the driver. The
 application remains responsible for SDA/SCL pin routing, bus speed, and the
 panel's seven-bit address.
+
+### SSD1309 SPI monochrome displays
+
+`TSSD1309Config.Waveshare128x64()` configures the Waveshare 1.54-inch OLED
+for a 128x64 raster with zero RAM offsets, normal output, and a 4 MHz
+starting SPI rate. The preset uses the panel settings from the
+[Waveshare OLED reference](https://www.waveshare.com/wiki/1.54inch_OLED_Module).
+The driver selects page addressing and repacks the shared Mono1 framebuffer
+as it transfers affected columns and eight-row pages. A full framebuffer
+uses 1,024 bytes. The physical panel determines the colour of lit pixels.
+
+The [static diagnostic](../tests/hardware/display/ssd1309_p4_nano_bringup.bmx)
+and [Graphics2D animation](../tests/hardware/display/ssd1309_graphics2d_demo.bmx)
+target the Waveshare ESP32-P4-NANO. Use the OLED's factory four-wire SPI
+setting and connect the signals by label to the Nano's P1 header.
+
+| OLED signal | Nano signal | P1 pin |
+| --- | --- | --- |
+| VCC | 3V3 | 1 |
+| GND | GND | 6 |
+| CLK | GPIO20 | 13 |
+| DIN | GPIO21 | 15 |
+| CS | GPIO22 | 16 |
+| DC | GPIO32 | 23 |
+| RST | GPIO33 | 24 |
+
+The [shared fixture setup](../tests/hardware/display/ssd1309_p4_nano_setup.bmx)
+reserves GPIO23 as the ESP32 SPI receive pin and leaves it unwired.
+Build each fixture with
+`bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano <fixture.bmx>`.
+Check for two complete borders, upright text and marks clipped at
+opposite edges. The animation uses partial updates to move a ball inside
+a fixed frame.
+
+The white Waveshare 1.54-inch 128x64 module on the ESP32-P4-NANO
+(ESP32-P4 rev 3.1) at 4 MHz SPI displayed both complete borders, upright
+text, and correctly clipped edge marks. The animation reported 62–63
+frames per second over five one-second samples and showed no visible
+flicker or trails.
 
 ### SSD1315 SPI monochrome displays
 
