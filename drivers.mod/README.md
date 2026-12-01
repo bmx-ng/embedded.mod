@@ -137,12 +137,10 @@ from black on the left to white on the right, paired ticks with the
 brighter pixel on the left, and two marks clipped at opposite edges.
 
 The Waveshare 1.32-inch 128x96 SSD1327 on the ESP32-P4-NANO (ESP32-P4
-rev 3.1) at 4 MHz SPI displayed the static diagnostic correctly. The
-original Graphics2D ball moved smoothly, but its shades were hard to
-distinguish. The revised animation uses a larger ball, wider spacing
-between brightness levels, and smaller movement steps. It reported 59–60
-frames per second over five one-second samples while sending partial
-updates. The revised shading awaits visual confirmation.
+rev 3.1) at 4 MHz SPI displayed the static diagnostic correctly, including
+the 16-step greyscale ramp. The Graphics2D animation reported 59–60 frames
+per second over five one-second samples while sending partial updates.
+The larger, slower ball made its three brightness levels visible in motion.
 
 ### ST7735 SPI colour displays
 
