@@ -54,4 +54,15 @@ Extern "C"
 	Function SPIWrite16Blocking:Int(controller:Int, source:Short Ptr, length:Int) = "bmx_embedded_spi_write16_blocking"
 	Function SPIRead16Blocking:Int(controller:Int, repeatedData:UInt, destination:Short Ptr, length:Int) = "bmx_embedded_spi_read16_blocking"
 End Extern
+?esp32ulp
+Extern "C"
+	' LP-only interrupt transfer API. Keep buffers alive until Poll or Wait completes.
+	Function SPIWriteReadStart:Int(controller:Int, source:Byte Ptr, destination:Byte Ptr, length:Int) = "bmx_embedded_spi_write_read_start"
+	Function SPIWriteStart:Int(controller:Int, source:Byte Ptr, length:Int) = "bmx_embedded_spi_write_start"
+	Function SPIReadStart:Int(controller:Int, repeatedData:UInt, destination:Byte Ptr, length:Int) = "bmx_embedded_spi_read_start"
+	Function SPITransferPoll:Int(controller:Int) = "bmx_embedded_spi_transfer_poll"
+	Function SPITransferWait:Int(controller:Int) = "bmx_embedded_spi_transfer_wait"
+	Function SPITransferInterruptCount:UInt() = "bmx_embedded_spi_transfer_interrupt_count"
+End Extern
+?
 ?
