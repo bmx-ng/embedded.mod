@@ -670,6 +670,9 @@ unwired. Build with
 The panel may flash during the update. Check the four labelled swatches,
 upright text, borders, and clipped edge marks after it settles.
 At orientation zero, the diagnostic title marks the logical top edge.
+On the tested module, the image is upside down when the printed
+“1.54in e-Paper” label is upright below the panel. Use
+`config.orientation = DisplayOrientation180` for that mounting.
 For a rotated mounting, set `config.orientation` to 90, 180 or 270
 degrees before creating the display. All four orientations are 200x200.
 
