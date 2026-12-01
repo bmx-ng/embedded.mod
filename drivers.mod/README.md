@@ -424,8 +424,8 @@ diagnostic verified colour order, text orientation, and edge clipping on
 the Waveshare 1.5-inch LCD. All four corners of the revised 20-pixel
 reference border were visible. The Graphics2D animation ran on the same
 setup and reported 58–59 frames per second over five one-second samples
-while presenting dirty regions. Visual confirmation of the animation is
-pending.
+while presenting dirty regions. The ball moved smoothly inside the frame
+with no visible tearing or trails.
 
 ## Touch input
 
