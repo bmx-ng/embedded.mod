@@ -19,10 +19,10 @@ DrawRect(5, 21, 118, 67)
 If Present() <= 0 Then RuntimeError "SSD1327 initial presentation failed"
 SetDirtyTracking(True)
 
-Const Radius:Int = 7
+Const Radius:Int = 12
 Local x:Int = 31
 Local y:Int = 45
-Local dx:Int = 2
+Local dx:Int = 1
 Local dy:Int = 1
 Local frames:Int
 Local measurementStart:ULong = MonotonicMilliseconds()
@@ -31,14 +31,14 @@ While True
 	FillCircle(x, y, Radius)
 	x :+ dx
 	y :+ dy
-	If x <= 13 Or x >= 113 Then dx = -dx
-	If y <= 29 Or y >= 79 Then dy = -dy
-	SetColor(102, 102, 102)
+	If x <= 19 Or x >= 108 Then dx = -dx
+	If y <= 34 Or y >= 74 Then dy = -dy
+	SetColor(68, 68, 68)
 	FillCircle(x, y, Radius)
-	SetColor(187, 187, 187)
-	FillCircle(x - 1, y - 1, 5)
+	SetColor(170, 170, 170)
+	FillCircle(x - 2, y - 2, 8)
 	SetColor(255, 255, 255)
-	FillCircle(x - 2, y - 2, 2)
+	FillCircle(x - 4, y - 4, 4)
 	If PresentDirty() <= 0 Then RuntimeError "SSD1327 dirty presentation failed"
 	frames :+ 1
 	Local now:ULong = MonotonicMilliseconds()
