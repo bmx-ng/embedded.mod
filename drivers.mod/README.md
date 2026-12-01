@@ -669,8 +669,14 @@ unwired. Build with
 `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano -heap-region psram -heap 512k <fixture.bmx>`.
 The panel may flash during the update. Check the four labelled swatches,
 upright text, borders, and clipped edge marks after it settles.
-On the ESP32-P4-NANO at 2 MHz, the V1 diagnostic completed its refresh
-and entered deep sleep after 20.6 seconds. Visual confirmation is pending.
+At orientation zero, the diagnostic title marks the logical top edge.
+For a rotated mounting, set `config.orientation` to 90, 180 or 270
+degrees before creating the display. All four orientations are 200x200.
+
+The V1 panel with the Rev2.1 adapter was tested on the ESP32-P4-NANO
+at 2 MHz SPI. All four labelled swatches matched their ink colours.
+The diagnostic completed its refresh and entered deep sleep after
+20.6 seconds.
 
 ## Touch input
 
