@@ -55,6 +55,7 @@ application configuration.
 | `Embedded.Drivers.Displays.ST77916` | QSPI | RGB565 | HD18004C18 360x360 round-panel preset |
 | `Embedded.Drivers.Displays.ILI9341` | SPI | RGB565 | 240x320 panel |
 | `Embedded.Drivers.Displays.GC9A01` | SPI | RGB565 | Round 240x240 panel preset |
+| `Embedded.Drivers.Displays.GC9D01` | SPI | RGB565 | Waveshare 0.71-inch round 160x160 panel preset |
 | `Embedded.Drivers.Displays.JD9853` | SPI | RGB565 | 240x296 panel preset |
 | `Embedded.Drivers.Displays.NV3030B` | SPI | RGB565 | Waveshare 1.5-inch rounded 240x280 IPS preset |
 
@@ -490,6 +491,42 @@ The [static diagnostic](../tests/hardware/display/gc9a01_spi_bringup.bmx)
 and [Graphics2D animation](../tests/hardware/display/gc9a01_graphics2d_demo.bmx)
 have been visually verified on ESP32-C6-N4; Pico hardware validation is
 pending.
+
+### GC9D01 SPI round displays
+
+`TGC9D01Config.Waveshare160x160()` configures the Waveshare 0.71-inch
+round IPS LCD (SKU 29380) for RGB565, zero RAM offsets, RGB component
+order, normal output, and a starting SPI rate of 10 MHz. Its register
+settings follow the [Waveshare reference demo](https://docs.waveshare.com/0.71inch_LCD_Module/User-Guide-ESP32).
+The caller selects the bus and pins. A full framebuffer uses 51,200 bytes.
+Graphics2D draws on a square raster, with only the circular area visible
+on the panel.
+
+The [static diagnostic](../tests/hardware/display/gc9d01_p4_nano_bringup.bmx)
+and [Graphics2D animation](../tests/hardware/display/gc9d01_graphics2d_demo.bmx)
+target the Waveshare ESP32-P4-NANO. Connect by label to the Nano's P1
+header.
+
+| LCD signal | Nano signal | P1 pin |
+| --- | --- | --- |
+| VCC | 3V3 | 1 |
+| GND | GND | 6 |
+| CLK | GPIO20 | 13 |
+| DIN | GPIO21 | 15 |
+| CS | GPIO22 | 16 |
+| DC | GPIO32 | 23 |
+| RST | GPIO33 | 24 |
+| BL | 3V3 | 17 |
+
+The [shared fixture setup](../tests/hardware/display/gc9d01_p4_nano_setup.bmx)
+reserves GPIO23 as the ESP32 SPI receive pin and leaves it unwired.
+Build each fixture with
+`bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano <fixture.bmx>`.
+In the static diagnostic, check that the bars are red, green, blue, and
+white from top to bottom, that the text is upright, and that the round
+border is centred. Yellow marks at the middle of the left and right
+edges should stop at the edge. The animation uses partial updates to move
+a ball inside a fixed frame. Hardware validation is pending.
 
 ### JD9853 SPI colour displays
 
