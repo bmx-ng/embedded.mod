@@ -18,6 +18,7 @@ ModuleInfo "Version: 0.1"
 ModuleInfo "License: zlib/libpng"
 
 Import Embedded.Drivers.Display
+Import Embedded.Drivers.Display.Panel
 Import Embedded.Hardware.GPIO
 Import Embedded.Hardware.SPI
 Import Embedded.System.Time
@@ -113,6 +114,49 @@ End Rem
 Const ST7789MemoryAccessBGR:Byte = $08
 
 Rem
+bbdoc: Configurable ST7789 panel settings for SPI use.
+End Rem
+Type TST7789Config Extends TDisplayPanelConfig
+	Rem
+	bbdoc: Memory access register including component order and scan direction.
+	about: Use orientation for logical rotation and leave the axis-exchange bit clear.
+	End Rem
+	Field memoryAccess:Byte
+
+	Rem
+	bbdoc: Creates a preset for the Waveshare 1.69-inch 240x280 Touch LCD Module.
+	End Rem
+	Function WaveshareTouch240x280:TST7789Config()
+		Local config:TST7789Config = New TST7789Config
+		config.width = 240
+		config.height = 280
+		config.rowOffset = 20
+		config.inverted = True
+		config.recommendedBusHz = 10000000
+		' Panel register values from Waveshare's Raspberry Pi LCD_1in69.c.
+		' https://files.waveshare.com/wiki/1.69inch-Touch-LCD-Module/1.69inch_Touch_LCD_RPI.zip
+		config.initialization = [..
+			TDisplayInitCommand.Create($ef), ..
+			TDisplayInitCommand.Create($eb, [Byte($14)]), ..
+			TDisplayInitCommand.Create($b2, [Byte($0b), Byte($0b), Byte($00), Byte($33), Byte($35)]), ..
+			TDisplayInitCommand.Create($b7, [Byte($11)]), ..
+			TDisplayInitCommand.Create($bb, [Byte($35)]), ..
+			TDisplayInitCommand.Create($c0, [Byte($2c)]), ..
+			TDisplayInitCommand.Create($c2, [Byte($01)]), ..
+			TDisplayInitCommand.Create($c3, [Byte($0d)]), ..
+			TDisplayInitCommand.Create($c4, [Byte($20)]), ..
+			TDisplayInitCommand.Create($c6, [Byte($13)]), ..
+			TDisplayInitCommand.Create($d0, [Byte($a4), Byte($a1)]), ..
+			TDisplayInitCommand.Create($d6, [Byte($a1)]), ..
+			TDisplayInitCommand.Create($e0, [Byte($f0), Byte($06), Byte($0b), Byte($0a), Byte($09), Byte($26), Byte($29), Byte($33), Byte($41), Byte($18), Byte($16), Byte($15), Byte($29), Byte($2d)]), ..
+			TDisplayInitCommand.Create($e1, [Byte($f0), Byte($04), Byte($08), Byte($08), Byte($07), Byte($03), Byte($28), Byte($32), Byte($40), Byte($3b), Byte($19), Byte($18), Byte($2a), Byte($2e)]), ..
+			TDisplayInitCommand.Create($e4, [Byte($25), Byte($00), Byte($00)])]
+
+		Return config
+	End Function
+End Type
+
+Rem
 bbdoc: An SPI ST7789-compatible colour display.
 End Rem
 Type TST7789Display Extends TDisplay
@@ -127,6 +171,7 @@ Type TST7789Display Extends TDisplay
 	Field rowOffset:Int
 	Field bgrOrder:Int
 	Field inverted:Int
+	Field panelConfig:TST7789Config
 	Field initialized:Int
 	Field commandBuffer:Byte[]
 	Field transferBuffer:Byte[]
@@ -194,6 +239,25 @@ Type TST7789Display Extends TDisplay
 	End Function
 
 	Rem
+	bbdoc: Creates an ST7789 display with panel-specific scan and initialization settings.
+	param: The initialized SPI controller index.
+	param: Active-low chip-select GPIO.
+	param: Data/command GPIO.
+	param: Active-low reset GPIO.
+	param: Panel configuration.
+	returns: A display description, or Null if the configuration is invalid.
+	End Rem
+	Function CreateFromConfig:TST7789Display(controller:Int, chipSelectPin:UInt, ..
+			dataCommandPin:UInt, resetPin:UInt, config:TST7789Config)
+		If Not config Or (config.memoryAccess & ST7789MemoryAccessRowColumnExchange) Then Return Null
+		Local display:TST7789Display = Create(controller, chipSelectPin, dataCommandPin, ..
+			resetPin, config.width, config.height, config.columnOffset, config.rowOffset, ..
+			False, config.inverted, config.orientation)
+		If display Then display.panelConfig = config
+		Return display
+	End Function
+
+	Rem
 	bbdoc: Returns the configured visible panel width.
 	returns: The native portrait width in pixels.
 	End Rem
@@ -222,6 +286,7 @@ Type TST7789Display Extends TDisplay
 	returns: True when GPIO, SPI format, and every controller command succeed.
 	End Rem
 	Method Initialize:Int()
+		initialized = False
 		If Not GPIOInit(chipSelectPin) Or Not GPIOSetOutput(chipSelectPin) Or ..
 				Not GPIOInit(dataCommandPin) Or Not GPIOSetOutput(dataCommandPin) Or ..
 				Not GPIOInit(resetPin) Or Not GPIOSetOutput(resetPin) Then Return False
@@ -236,6 +301,10 @@ Type TST7789Display Extends TDisplay
 		SleepMilliseconds(20)
 		GPIOPut(resetPin, True)
 		SleepMilliseconds(120)
+		If panelConfig Then
+			initialized = InitializeConfiguredPanel()
+			Return initialized
+		End If
 		If Not SendCommand(ST7789CommandSoftwareReset, 0) Then Return False
 		SleepMilliseconds(150)
 		If Not SendCommand(ST7789CommandSleepOut, 0) Then Return False
@@ -387,6 +456,32 @@ Type TST7789Display Extends TDisplay
 	End Method
 
 	Private
+	' Panel sequences run after hardware reset and before sleep-out.
+	Method InitializeConfiguredPanel:Int()
+		commandBuffer[0] = panelConfig.memoryAccess
+		If Not SendCommand(ST7789CommandMemoryAccess, 1) Then Return False
+		commandBuffer[0] = $05 ' 16-bit MCU/SPI pixel input.
+		If Not SendCommand(ST7789CommandPixelFormat, 1) Then Return False
+		For Local entry:TDisplayInitCommand = EachIn panelConfig.initialization
+			If Not entry Or entry.delayMilliseconds < 0 Or entry.parameters.length > commandBuffer.length Then Return False
+			For Local i:Int = 0 Until entry.parameters.length
+				commandBuffer[i] = entry.parameters[i]
+			Next
+			If Not SendCommand(entry.command, entry.parameters.length) Then Return False
+			If entry.delayMilliseconds Then SleepMilliseconds(UInt(entry.delayMilliseconds))
+		Next
+		If inverted Then
+			If Not SendCommand(ST7789CommandDisplayInversionOn, 0) Then Return False
+		Else
+			If Not SendCommand(ST7789CommandDisplayInversionOff, 0) Then Return False
+		End If
+		If Not SendCommand(ST7789CommandSleepOut, 0) Then Return False
+		SleepMilliseconds(120)
+		If Not SendCommand(ST7789CommandDisplayOn, 0) Then Return False
+		SleepMilliseconds(100)
+		Return True
+	End Method
+
 	Method SendCommand:Int(command:Byte, argumentCount:Int)
 		If argumentCount < 0 Or argumentCount > commandBuffer.length Then Return False
 		GPIOPut(chipSelectPin, False)
