@@ -24,7 +24,9 @@ FillRect(0, band * 3, width, height - band * 3)
 ' The outer border should reach all four edges apart from the rounded corners.
 SetColor(255, 255, 0)
 DrawRect(0, 0, width, height)
-DrawRect(8, 8, width - 16, height - 16)
+' Inset the square reference border beyond the physical rounded corners.
+Const BorderInset:Int = 20
+DrawRect(BorderInset, BorderInset, width - 2 * BorderInset, height - 2 * BorderInset)
 
 ' These marks cross opposite edges and should stop cleanly at the border.
 SetColor(0, 0, 0)

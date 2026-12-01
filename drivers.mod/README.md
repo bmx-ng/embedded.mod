@@ -416,9 +416,15 @@ Build each fixture with `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano
 -heap-region psram -heap 512k <fixture.bmx>`. Check that the static pattern
 shows red, green, blue, and white from top to bottom, two yellow borders,
 upright text, and black marks clipped at opposite edges. The outer border
-is naturally cut off at the physical rounded corners. The animation exercises
-partial updates and reports frames per second over serial. Both fixtures
-build for the Nano profile. Visual validation is pending.
+reaches the straight edges and is cut off at the physical rounded corners.
+The inner reference border is inset 20 pixels.
+
+On the Waveshare ESP32-P4-NANO (ESP32-P4 rev 3.1) at 10 MHz, the static
+diagnostic verified colour order, text orientation, and edge clipping on
+the Waveshare 1.5-inch LCD. The original 8-pixel inset still intersected the
+rounded corners. Visual checks of the revised inset and Graphics2D animation
+are pending. The animation exercises partial updates and reports frames per
+second over serial.
 
 ## Touch input
 
