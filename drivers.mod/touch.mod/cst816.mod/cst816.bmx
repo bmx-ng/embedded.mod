@@ -74,9 +74,14 @@ Type TCST816Touch Extends TTouchDevice
 		If Not GPIOInit(resetPin) Or Not GPIOSetOutput(resetPin) Or Not GPIOPut(resetPin, False) Then Return False
 		SleepMilliseconds(100)
 		If Not GPIOPut(resetPin, True) Then Return False
-		SleepMilliseconds(100)
+		SleepMilliseconds(20)
 
-		detectedChip = ReadRegister($a7)
+		' Some revisions only respond in a short window following reset.
+		For Local attempt:Int = 0 Until 18
+			detectedChip = ReadRegister($a7)
+			If detectedChip = CST816SChipId Or detectedChip = CST816TChipId Then Exit
+			SleepMilliseconds(10)
+		Next
 		If detectedChip <> CST816SChipId And detectedChip <> CST816TChipId Then Return False
 		' Waveshare point mode supplies periodic reports while a finger is down.
 		If Not WriteRegister($fe, $01) Then Return False ' Disable automatic sleep.

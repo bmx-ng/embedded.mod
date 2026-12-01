@@ -30,7 +30,18 @@ If Not I2CConfigurePins(I2CController0, TouchSda, TouchScl, False) Then RuntimeE
 If Not I2CInit(I2CController0, 100000) Then RuntimeError "Touch I2C init"
 Touch = TCST816Touch.Create(I2CController0, TouchReset, TouchIrq, GraphicsWidth(), GraphicsHeight())
 If Not Touch Then RuntimeError "Invalid CST816 configuration"
-If Not Touch.Initialize() Then RuntimeError "CST816 init failed, chip ID " + Touch.ChipId()
+While Not Touch.Initialize()
+	Local codecIdRegister:Byte = $fd
+	Local codecId:Byte
+	Local result:Int = I2CWriteReadTimeout(I2CController0, $18, Varptr codecIdRegister, 1, Varptr codecId, 1, 10000)
+	Print "CST816 probe failed, chip ID " + Touch.ChipId() + "; onboard codec read " + result + ", ID " + Int(codecId)
+	SetColor(255, 145, 85)
+	DrawText("Touch probe retrying", 40, 250)
+	If PresentDirty() < 0 Then RuntimeError "Touch status presentation failed"
+	SleepMilliseconds(1500)
+Wend
+DrawTargets()
+If PresentDirty() < 0 Then RuntimeError "Touch targets presentation failed"
 Print "CST816 ready, chip ID " + Touch.ChipId() + ", firmware " + Touch.FirmwareRevision()
 If Not Touch.StartEvents() Then RuntimeError "Unable to start CST816 events"
 AddHook EmitEventHook, OnTouch
