@@ -42,6 +42,7 @@ application configuration.
 | Module | Bus | Native raster | Included configuration |
 | --- | --- | --- | --- |
 | `Embedded.Drivers.Displays.SSD1306` | I2C | Mono1, up to 128x64 | Configurable window and 72x40 OLED preset |
+| `Embedded.Drivers.Displays.SSD1315` | SPI | Mono1, up to 128x64 | Waveshare 0.96-inch 128x64 OLED preset |
 | `Embedded.Drivers.Displays.SH1107` | SPI | Mono1, up to 128x128 | Configurable window and 128x128 preset |
 | `Embedded.Drivers.Displays.CH1116` | SPI | Mono1, up to 128x64 | 128x64 preset, visual validation pending |
 | `Embedded.Drivers.Displays.ST7565` | SPI | Mono1, up to 128x64 | Configurable window and GMG12864-06D 128x64 preset |
@@ -99,6 +100,45 @@ constructor supports panels up to 128x64.
 Initialize and select the I2C controller before creating the driver. The
 application remains responsible for SDA/SCL pin routing, bus speed, and the
 panel's seven-bit address.
+
+### SSD1315 SPI monochrome displays
+
+`TSSD1315Config.Waveshare128x64()` configures the Waveshare 0.96-inch SSD1315
+OLED for a 128x64 raster with zero RAM offsets, normal output, and
+4 MHz SPI. Controller settings come from the
+[Waveshare OLED reference](https://www.waveshare.com/wiki/0.96inch_OLED_Module).
+Each pixel is on or off. The physical panel determines the colour of lit
+pixels. A full Mono1 framebuffer uses 1,024 bytes. Partial presentation
+updates only the columns and eight-row pages that intersect the supplied
+region.
+
+The [static diagnostic](../tests/hardware/display/ssd1315_p4_nano_bringup.bmx)
+and [Graphics2D animation](../tests/hardware/display/ssd1315_graphics2d_demo.bmx)
+target the Waveshare ESP32-P4-NANO. Keep the OLED in its factory SPI mode.
+
+| OLED signal | Nano signal | P1 pin |
+| --- | --- | --- |
+| VCC | 3V3 | 1 |
+| GND | GND | 6 |
+| CLK | GPIO20 | 13 |
+| DIN | GPIO21 | 15 |
+| CS | GPIO22 | 16 |
+| DC | GPIO32 | 23 |
+| RES | GPIO33 | 24 |
+
+The shared [fixture setup](../tests/hardware/display/ssd1315_p4_nano_setup.bmx)
+reserves GPIO23 as the ESP32 SPI receive pin and leaves it unwired. No
+backlight connection is needed. Build each fixture with
+`bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano <fixture.bmx>`.
+Check that the static diagnostic shows both full rectangular borders,
+upright text, and two marks clipped at opposite edges. In the animation,
+watch the ball move inside the frame while the text and borders stay steady.
+
+The tested Waveshare 0.96-inch SSD1315 module glowed blue across all 64
+rows. On the Waveshare ESP32-P4-NANO (ESP32-P4 rev 3.1) at 4 MHz SPI, the
+static diagnostic displayed both borders and text. The Graphics2D ball
+moved smoothly, and the demo reported 62–63 frames per second over five
+one-second samples.
 
 ### ST7735 SPI colour displays
 
