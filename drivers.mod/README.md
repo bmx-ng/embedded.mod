@@ -102,14 +102,14 @@ panel's seven-bit address.
 
 ### SSD1315 SPI monochrome displays
 
-`TSSD1315Config.Waveshare128x64()` configures the Waveshare 0.96-inch OLED
-Module (C) for a 128x64 raster with zero RAM offsets, normal output, and
+`TSSD1315Config.Waveshare128x64()` configures the Waveshare 0.96-inch SSD1315
+OLED for a 128x64 raster with zero RAM offsets, normal output, and
 4 MHz SPI. Controller settings come from the
 [Waveshare OLED reference](https://www.waveshare.com/wiki/0.96inch_OLED_Module).
-Each pixel is on or off. On the Module (C), the first 16 rows physically
-glow yellow and the remaining 48 glow blue. A full Mono1 framebuffer uses
-1,024 bytes. Partial presentation updates only the columns and eight-row
-pages that intersect the supplied region.
+Each pixel is on or off. The physical panel determines the colour of lit
+pixels. A full Mono1 framebuffer uses 1,024 bytes. Partial presentation
+updates only the columns and eight-row pages that intersect the supplied
+region.
 
 The [static diagnostic](../tests/hardware/display/ssd1315_p4_nano_bringup.bmx)
 and [Graphics2D animation](../tests/hardware/display/ssd1315_graphics2d_demo.bmx)
@@ -131,13 +131,13 @@ backlight connection is needed. Build each fixture with
 `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano <fixture.bmx>`.
 Check that the static diagnostic shows both full rectangular borders,
 upright text, and two marks clipped at opposite edges. In the animation,
-watch the ball cross the yellow and blue sections while the text and frame
-stay steady.
+watch the ball move inside the frame while the text and borders stay steady.
 
-On the Waveshare ESP32-P4-NANO (ESP32-P4 rev 3.1), the static diagnostic
-displayed both borders and text on the Module (C) at 4 MHz SPI. The
-Graphics2D demo reported 62–63 frames per second over five one-second
-samples. Visual confirmation of the animation is pending.
+The tested Waveshare 0.96-inch SSD1315 module glowed blue across all 64
+rows. On the Waveshare ESP32-P4-NANO (ESP32-P4 rev 3.1) at 4 MHz SPI, the
+static diagnostic displayed both borders and text. The Graphics2D ball
+moved smoothly, and the demo reported 62–63 frames per second over five
+one-second samples.
 
 ### ST7735 SPI colour displays
 
