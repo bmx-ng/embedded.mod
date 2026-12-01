@@ -686,7 +686,9 @@ up events. Build it with
 On the Waveshare 1.69-inch Touch LCD used for this test, the controller
 identified itself as CST816T (`$B5`), firmware revision 1. The
 ESP32-P4-NANO read it at 100 kHz and logged touch down, move, and up
-events. The 20 ms transfer timeout spans the Nano's 10 ms scheduler tick.
+events. The marks and drag trail aligned with contact positions in
+portrait orientation. The 20 ms transfer timeout spans the Nano's 10 ms
+scheduler tick. The portable driver also builds for Pico 2 W.
 
 ### GT1151
 
