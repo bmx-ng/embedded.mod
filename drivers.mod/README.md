@@ -53,6 +53,7 @@ application configuration.
 | `Embedded.Drivers.Displays.ILI9341` | SPI | RGB565 | 240x320 panel |
 | `Embedded.Drivers.Displays.GC9A01` | SPI | RGB565 | Round 240x240 panel preset |
 | `Embedded.Drivers.Displays.JD9853` | SPI | RGB565 | 240x296 panel preset |
+| `Embedded.Drivers.Displays.NV3030B` | SPI | RGB565 | Waveshare 1.5-inch rounded 240x280 IPS preset |
 
 All concrete drivers implement `TDisplay`, so Graphics2D and UI code remains
 independent of the controller. Controller modules are linked only when imported.
@@ -381,6 +382,43 @@ physical corners can clip corner pixels, so inset UI elements for this panel.
 The [static diagnostic](../tests/hardware/display/jd9853_spi_bringup.bmx)
 and [Graphics2D animation](../tests/hardware/display/jd9853_graphics2d_demo.bmx)
 have been visually verified on ESP32-C6-N4.
+
+### NV3030B SPI colour displays
+
+`TNV3030BConfig.Waveshare240x280()` describes the Waveshare 1.5-inch rounded
+IPS LCD module. Its 240x280 visible raster starts at column 0 and row 20
+in the controller's 240x320 RAM. The preset uses RGB order, inverted panel
+drive, and a 10 MHz starting SPI rate. The caller selects the bus and pins.
+The RGB565 framebuffer needs 134,400 bytes. Panel register values come from
+the [Waveshare reference demo](https://www.waveshare.com/wiki/1.5inch_LCD_Module).
+
+The [static diagnostic](../tests/hardware/display/nv3030b_p4_nano_bringup.bmx)
+and [Graphics2D animation](../tests/hardware/display/nv3030b_graphics2d_demo.bmx)
+target the Waveshare ESP32-P4-NANO, using this wiring on the P1 header:
+
+| LCD signal | Nano signal | P1 pin |
+| --- | --- | --- |
+| VCC | 3V3 | 1 |
+| GND | GND | 6 |
+| CLK | GPIO20 | 13 |
+| DIN | GPIO21 | 15 |
+| CS | GPIO22 | 16 |
+| DC | GPIO32 | 23 |
+| RST | GPIO33 | 24 |
+| BL | 3V3 | 17 |
+
+Follow the LCD labels on the module. The ESP32 SPI setup requires a receive
+GPIO, so the fixtures reserve GPIO23 (P1 pin 7) and leave it unwired. The
+fixtures share their pin constants in
+[nv3030b_p4_nano_setup.bmx](../tests/hardware/display/nv3030b_p4_nano_setup.bmx).
+
+Build each fixture with `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano
+-heap-region psram -heap 512k <fixture.bmx>`. Check that the static pattern
+shows red, green, blue, and white from top to bottom, two yellow borders,
+upright text, and black marks clipped at opposite edges. The outer border
+is naturally cut off at the physical rounded corners. The animation exercises
+partial updates and reports frames per second over serial. Both fixtures
+build for the Nano profile. Visual validation is pending.
 
 ## Touch input
 

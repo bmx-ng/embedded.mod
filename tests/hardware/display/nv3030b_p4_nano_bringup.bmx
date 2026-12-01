@@ -1,0 +1,43 @@
+SuperStrict
+
+Framework BRL.StandardIO
+Import Embedded.Drivers.Display.Fonts.Spleen.Size8x16
+Import Embedded.Graphics2D
+Import Embedded.System.Time
+Import "nv3030b_p4_nano_setup.bmx"
+
+OpenNV3030BPanel()
+
+Local width:Int = GraphicsWidth()
+Local height:Int = GraphicsHeight()
+Local band:Int = height / 4
+
+SetColor(255, 0, 0)
+FillRect(0, 0, width, band)
+SetColor(0, 255, 0)
+FillRect(0, band, width, band)
+SetColor(0, 0, 255)
+FillRect(0, band * 2, width, band)
+SetColor(255, 255, 255)
+FillRect(0, band * 3, width, height - band * 3)
+
+' The outer border should reach all four edges apart from the rounded corners.
+SetColor(255, 255, 0)
+DrawRect(0, 0, width, height)
+DrawRect(8, 8, width - 16, height - 16)
+
+' These marks cross opposite edges and should stop cleanly at the border.
+SetColor(0, 0, 0)
+FillRect(-6, 100, 15, 8)
+FillRect(width - 9, 172, 15, 8)
+FillRoundRect(36, 109, 168, 62, 8)
+SetColor(255, 255, 0)
+SetFont(Spleen8x16Font())
+DrawText("BlitzMax", 88, 119)
+DrawText("NV3030B 240x280", 60, 145)
+
+If Present() <= 0 Then RuntimeError "NV3030B diagnostic presentation failed"
+Print "NV3030B diagnostic presented"
+While True
+	SleepMilliseconds(1000)
+Wend
