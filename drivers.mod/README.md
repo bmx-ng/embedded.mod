@@ -132,7 +132,12 @@ backlight connection is needed. Build each fixture with
 Check that the static diagnostic shows both full rectangular borders,
 upright text, and two marks clipped at opposite edges. In the animation,
 watch the ball cross the yellow and blue sections while the text and frame
-stay steady. Hardware validation is pending.
+stay steady.
+
+On the Waveshare ESP32-P4-NANO (ESP32-P4 rev 3.1), the static diagnostic
+displayed both borders and text on the Module (C) at 4 MHz SPI. The
+Graphics2D demo reported 62–63 frames per second over five one-second
+samples. Visual confirmation of the animation is pending.
 
 ### ST7735 SPI colour displays
 
