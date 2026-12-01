@@ -135,7 +135,12 @@ Build each fixture with
 The static pattern should show two borders, upright text, a 16-step ramp
 from black on the left to white on the right, paired ticks with the
 brighter pixel on the left, and two marks clipped at opposite edges.
-Hardware validation is pending.
+
+The Waveshare 1.32-inch 128x96 SSD1327 on the ESP32-P4-NANO (ESP32-P4
+rev 3.1) at 4 MHz SPI displayed the static diagnostic correctly. The
+Graphics2D animation reported 61–62 frames per second over five one-second
+samples while sending partial updates. Visual confirmation of the
+animation is pending.
 
 ### ST7735 SPI colour displays
 
