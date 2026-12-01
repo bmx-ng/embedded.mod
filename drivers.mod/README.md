@@ -131,7 +131,13 @@ Build each fixture with
 `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano <fixture.bmx>`.
 Check for two complete borders, upright text and marks clipped at
 opposite edges. The animation uses partial updates to move a ball inside
-a fixed frame. Visual validation is pending.
+a fixed frame.
+
+The white Waveshare 1.54-inch 128x64 module on the ESP32-P4-NANO
+(ESP32-P4 rev 3.1) at 4 MHz SPI displayed both complete borders, upright
+text, and correctly clipped edge marks. The animation reported 62–63
+frames per second over five one-second samples. Visual confirmation of
+the animation is pending.
 
 ### ST7735 SPI colour displays
 
