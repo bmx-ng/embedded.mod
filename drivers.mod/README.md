@@ -656,6 +656,42 @@ Concrete controller modules only read the hardware and expose the current
 contact snapshot, so future Pico and ESP32 adapters can share identical event
 semantics.
 
+### CST816S and CST816T
+
+`Embedded.Drivers.Touch.CST816` uses portable I2C and GPIO for a single
+contact. The application supplies an initialized I2C bus, reset and
+interrupt GPIOs, and the native display dimensions. The default
+seven-bit address is `$15`. The driver identifies CST816S (`$B4`) or
+CST816T (`$B5`) at reset and uses the active-low interrupt to read new
+reports. Call `StartEvents()` and then `PollSystem()` frequently to receive
+standard touch events. Set the touch orientation to match the display.
+
+For the Waveshare 1.69-inch Touch LCD on the ESP32-P4-NANO, leave the LCD
+wiring in place and add these four connections on P1. The touch and LCD
+share power and ground on the module.
+
+| Module signal | Nano signal | P1 pin |
+| --- | --- | --- |
+| TP_SDA | GPIO7 | 3 |
+| TP_SCL | GPIO8 | 5 |
+| TP_RST | GPIO4 | 12 |
+| TP_IRQ | GPIO5 | 11 |
+
+The [touch diagnostic](../tests/hardware/display/cst816_p4_nano_bringup.bmx)
+uses the Nano's shared audio I2C bus at 100 kHz and prints the detected
+chip ID and firmware revision. Tap the targets across the screen, then
+drag and lift. The program draws the touch path and logs down, move and
+up events. Build it with
+`bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano -heap-region psram -heap 512k <fixture.bmx>`.
+On the Waveshare 1.69-inch Touch LCD used for this test, the controller
+identified itself as CST816T (`$B5`), firmware revision 1. The
+ESP32-P4-NANO read it at 100 kHz and logged touch down, move, and up
+events. The marks and drag trail aligned with contact positions in
+portrait orientation. The 20 ms transfer timeout spans the Nano's 10 ms
+scheduler tick. The portable driver also builds for Pico 2 W.
+
+### GT1151
+
 Touch controller adapters whose SDK or bus integration is target-specific live
 in the target repository. For example, `ESP32.Drivers.Touch.GT1151` implements
 this contract for supported ESP32 RGB display boards.
