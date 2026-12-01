@@ -421,10 +421,11 @@ The inner reference border is inset 20 pixels.
 
 On the Waveshare ESP32-P4-NANO (ESP32-P4 rev 3.1) at 10 MHz, the static
 diagnostic verified colour order, text orientation, and edge clipping on
-the Waveshare 1.5-inch LCD. The original 8-pixel inset still intersected the
-rounded corners. Visual checks of the revised inset and Graphics2D animation
-are pending. The animation exercises partial updates and reports frames per
-second over serial.
+the Waveshare 1.5-inch LCD. All four corners of the revised 20-pixel
+reference border were visible. The Graphics2D animation ran on the same
+setup and reported 58–59 frames per second over five one-second samples
+while presenting dirty regions. Visual confirmation of the animation is
+pending.
 
 ## Touch input
 
