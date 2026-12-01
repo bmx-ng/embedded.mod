@@ -50,7 +50,7 @@ application configuration.
 | `Embedded.Drivers.Displays.ST7565` | SPI | Mono1, up to 128x64 | Configurable window and GMG12864-06D 128x64 preset |
 | `Embedded.Drivers.Displays.ST7567A` | SPI | Mono1, up to 128x64 | Configurable window and GM12864-01A 128x64 preset |
 | `Embedded.Drivers.Displays.ST7735` | SPI | RGB565 | Configurable window and 128x160 preset |
-| `Embedded.Drivers.Displays.ST7789` | SPI | RGB565 | Configurable window and 240x320 preset |
+| `Embedded.Drivers.Displays.ST7789` | SPI | RGB565 | 240x320 preset and Waveshare 240x280 Touch LCD preset |
 | `Embedded.Drivers.Displays.ST7796` | SPI | RGB565 | Configurable window and 320x480 preset |
 | `Embedded.Drivers.Displays.ST77916` | QSPI | RGB565 | HD18004C18 360x360 round-panel preset |
 | `Embedded.Drivers.Displays.ILI9341` | SPI | RGB565 | 240x320 panel |
@@ -329,6 +329,38 @@ The Pico 2 W landscape example configures orientation 90, producing a logical
 320x240 Graphics2D view over the native portrait framebuffer. Its bouncing-ball
 animation presents only the old and new sprite rectangles and sustains 49
 frames per second on the tested module at 12 MHz SPI.
+
+#### Waveshare 1.69-inch Touch LCD
+
+`TST7789Config.WaveshareTouch240x280()` describes the LCD on Waveshare's
+1.69-inch Touch LCD Module (SKU 27057). Its ST7789V2 uses the same RGB565
+transfer path as the ST7789. This panel uses a 20-row RAM offset, RGB
+component order, inverted drive, and a 10 MHz starting SPI rate. Pass the
+preset to `TST7789Display.CreateFromConfig()`. Its register values follow
+the [Waveshare panel reference](https://www.waveshare.com/wiki/1.69inch_Touch_LCD_Module).
+
+The [static diagnostic](../tests/hardware/display/st7789v2_p4_nano_bringup.bmx)
+and [Graphics2D animation](../tests/hardware/display/st7789v2_graphics2d_demo.bmx)
+use this LCD wiring on the ESP32-P4-NANO's P1 header:
+
+| Module signal | Nano signal | P1 pin |
+| --- | --- | --- |
+| VCC | 3V3 | 1 |
+| GND | GND | 6 |
+| LCD_CLK | GPIO20 | 13 |
+| LCD_DIN | GPIO21 | 15 |
+| LCD_CS | GPIO22 | 16 |
+| LCD_DC | GPIO32 | 23 |
+| LCD_RST | GPIO33 | 24 |
+| LCD_BL | 3V3 | 17 |
+
+The [shared fixture setup](../tests/hardware/display/st7789v2_p4_nano_setup.bmx)
+reserves GPIO23 as the SPI receive pin and leaves it unwired. Leave the
+four touch signals disconnected for these LCD tests. Build either fixture
+with `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano -heap-region psram -heap 512k <fixture.bmx>`.
+Expect red, green, blue, and white bands, upright text, a continuous inner
+border, and clipped edge marks. The physical rounded corners cut off the
+outer border at its corners. Hardware validation is pending.
 
 ### ST7796 SPI colour displays
 
