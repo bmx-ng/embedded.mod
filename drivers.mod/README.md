@@ -365,8 +365,8 @@ outer border at its corners.
 On the Waveshare ESP32-P4-NANO (ESP32-P4 rev 3.1) at 10 MHz SPI, the
 static diagnostic showed the expected colours, upright text, a complete
 inner border, and correctly clipped edge marks. The Graphics2D animation
-reported 58–59 frames per second over five one-second samples. Visual
-confirmation of the animation is pending.
+passed visual inspection and reported 58–59 frames per second over five
+one-second samples while sending partial updates.
 
 ### ST7796 SPI colour displays
 
