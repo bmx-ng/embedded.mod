@@ -57,6 +57,7 @@ application configuration.
 | `Embedded.Drivers.Displays.GC9A01` | SPI | RGB565 | Round 240x240 panel preset |
 | `Embedded.Drivers.Displays.GC9D01` | SPI | RGB565 | Waveshare 0.71-inch round 160x160 panel preset |
 | `Embedded.Drivers.Displays.JD9853` | SPI | RGB565 | 240x296 panel preset |
+| `Embedded.Drivers.Displays.JD79660` | SPI | 2-bit four-colour from RGB565 | Waveshare 1.54-inch e-Paper (G) V1 preset |
 | `Embedded.Drivers.Displays.NV3030B` | SPI | RGB565 | Waveshare 1.5-inch rounded 240x280 IPS preset |
 
 All concrete drivers implement `TDisplay`, so Graphics2D and UI code remains
@@ -631,6 +632,54 @@ reference border were visible. The Graphics2D animation ran on the same
 setup and reported 58–59 frames per second over five one-second samples
 while presenting dirty regions. The ball moved smoothly inside the frame
 with no visible tearing or trails.
+
+### JD79660 SPI four-colour e-paper
+
+`TJD79660Config.Waveshare154G()` describes the Waveshare 200x200
+1.54-inch e-Paper Module (G), using the V1 panel sequence. Rev2.1 is
+the SPI adapter board revision. Waveshare identifies a V2 panel
+separately with a V2 mark on the screen.
+
+Draw into a normal RGB565 framebuffer with Graphics2D. The driver maps
+colours to the nearest black, white, red or yellow and streams four
+pixels per byte. Each presentation turns the panel on, sends the full
+image, waits for active-low BUSY to clear, and powers the panel off
+into deep sleep. The image remains visible. Dirty regions are combined
+into one full refresh. Waveshare quotes roughly 20 seconds for a full
+refresh and recommends at least 180 seconds between updates.
+See the [Waveshare e-paper manual](https://www.waveshare.com/wiki/1.54inch_e-Paper_Module_(G)_Manual).
+
+The [static diagnostic](../tests/hardware/display/jd79660_p4_nano_bringup.bmx)
+targets the ESP32-P4-NANO and refreshes once at 2 MHz SPI. Connect
+the adapter board by label to the Nano's P1 header:
+
+| Adapter signal | Nano signal | P1 pin |
+| --- | --- | --- |
+| VCC | 3V3 | 1 |
+| GND | GND | 6 |
+| CLK | GPIO20 | 13 |
+| DIN | GPIO21 | 15 |
+| CS | GPIO22 | 16 |
+| DC | GPIO32 | 23 |
+| RST | GPIO33 | 24 |
+| BUSY | GPIO5 | 11 |
+
+The fixture reserves GPIO23 as the SPI receive pin and leaves it
+unwired. Build with
+`bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano -heap-region psram -heap 512k <fixture.bmx>`.
+The panel may flash during the update. Check the four labelled swatches,
+upright text, borders, and clipped edge marks after it settles.
+At orientation zero, the diagnostic title marks the logical top edge.
+On the tested module, the image is upside down when the printed
+“1.54in e-Paper” label is upright below the panel. Use
+`config.orientation = DisplayOrientation180` for that mounting.
+For a rotated mounting, set `config.orientation` to 90, 180 or 270
+degrees before creating the display. All four orientations are 200x200.
+
+The V1 panel with the Rev2.1 adapter was tested on the ESP32-P4-NANO
+at 2 MHz SPI. All four labelled swatches matched their ink colours.
+The diagnostic completed its refresh and entered deep sleep after
+20.6 seconds.
 
 ## Touch input
 
