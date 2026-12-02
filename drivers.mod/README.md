@@ -22,14 +22,14 @@ Choose the smallest layer that meets the application's needs:
 | Own a framebuffer and present it to a controller | `Embedded.Drivers.Display` plus one `Embedded.Drivers.Displays.*` module |
 | Draw shapes, text, images, and sprites | `Embedded.Graphics2D` |
 | Build dashboards or interactive controls | `Embedded.UI`, with `Embedded.UI.Interactive` when input is required |
-| Receive portable touch events | `Embedded.Drivers.Touch` plus a target-specific touch controller |
+| Receive portable touch events | `Embedded.Drivers.Touch` plus the matching touch controller adapter |
 
 A typical display application performs four steps:
 
-1. configure the portable I2C or SPI controller and its pins;
+1. configure the I2C, SPI, or QSPI bus and its pins;
 2. create and initialize the matching display driver;
 3. create a framebuffer and bind it to Graphics2D; and
-4. draw and present either the complete frame or its dirty regions.
+4. draw and present the complete frame, or use dirty regions when supported.
 
 The application chooses pins and bus speed. A controller name alone does not
 identify a complete module: panels using the same controller can differ in
@@ -37,29 +37,34 @@ visible dimensions, RAM offsets, component order, inversion, and safe transfer
 rate. Begin conservatively and record verified settings in a board profile or
 application configuration.
 
+Write-only SPI displays do not need a MISO connection. Pass
+`SPIUnavailablePin` on targets that support omitting the receive GPIO.
+On ESP32 and nRF52, the fixtures supply a free receive GPIO and leave it
+unwired.
+
 ## Driver catalogue
 
-| Module | Bus | Native raster | Included configuration |
+| Module | Bus | Preferred framebuffer | Included configuration |
 | --- | --- | --- | --- |
-| `Embedded.Drivers.Displays.SSD1306` | I2C | Mono1, up to 128x64 | Configurable window and 72x40 OLED preset |
-| `Embedded.Drivers.Displays.SSD1309` | SPI | Mono1, up to 128x64 | Waveshare 1.54-inch 128x64 OLED preset |
-| `Embedded.Drivers.Displays.SSD1315` | SPI | Mono1, up to 128x64 | Waveshare 0.96-inch 128x64 OLED preset |
-| `Embedded.Drivers.Displays.SSD1327` | SPI | 4-bit greyscale from RGB888 | Waveshare 1.32-inch 128x96 OLED preset |
-| `Embedded.Drivers.Displays.SH1107` | SPI | Mono1, up to 128x128 | Configurable window and 128x128 preset |
-| `Embedded.Drivers.Displays.CH1116` | SPI | Mono1, up to 128x64 | 128x64 preset, visual validation pending |
-| `Embedded.Drivers.Displays.ST7565` | SPI | Mono1, up to 128x64 | Configurable window and GMG12864-06D 128x64 preset |
-| `Embedded.Drivers.Displays.ST7567A` | SPI | Mono1, up to 128x64 | Configurable window and GM12864-01A 128x64 preset |
-| `Embedded.Drivers.Displays.ST7735` | SPI | RGB565 | Configurable window and 128x160 preset |
-| `Embedded.Drivers.Displays.ST7789` | SPI | RGB565 | 240x320 preset and Waveshare 240x280 Touch LCD preset |
-| `Embedded.Drivers.Displays.ST7796` | SPI | RGB565 | Configurable window and 320x480 preset |
-| `Embedded.Drivers.Displays.ST77916` | QSPI | RGB565 | HD18004C18 360x360 round-panel preset |
-| `Embedded.Drivers.Displays.ILI9341` | SPI | RGB565 | 240x320 panel |
-| `Embedded.Drivers.Displays.GC9A01` | SPI | RGB565 | Round 240x240 panel preset |
-| `Embedded.Drivers.Displays.GC9D01` | SPI | RGB565 | Waveshare 0.71-inch round 160x160 panel preset |
-| `Embedded.Drivers.Displays.JD9853` | SPI | RGB565 | 240x296 panel preset |
-| `Embedded.Drivers.Displays.JD79660` | SPI | 2-bit four-colour from RGB565 | Waveshare 1.54-inch e-Paper (G) V1 preset |
-| `Embedded.Drivers.Displays.SSD1681` | SPI | Black and red bit planes from RGB565 | Waveshare 1.54-inch e-Paper (B) V2 preset |
-| `Embedded.Drivers.Displays.NV3030B` | SPI | RGB565 | Waveshare 1.5-inch rounded 240x280 IPS preset |
+| [`Embedded.Drivers.Displays.SSD1306`](#ssd1306-i2c-monochrome-displays) | I2C | Mono1 | Up to 128x64, with a 72x40 OLED preset |
+| [`Embedded.Drivers.Displays.SSD1309`](#ssd1309-spi-monochrome-displays) | SPI | Mono1 | Waveshare 1.54-inch 128x64 OLED preset |
+| [`Embedded.Drivers.Displays.SSD1315`](#ssd1315-spi-monochrome-displays) | SPI | Mono1 | Waveshare 0.96-inch 128x64 OLED preset |
+| [`Embedded.Drivers.Displays.SSD1327`](#ssd1327-spi-greyscale-displays) | SPI | RGB888 | Waveshare 1.32-inch 128x96 OLED preset |
+| [`Embedded.Drivers.Displays.SH1107`](#sh1107-spi-monochrome-displays) | SPI | Mono1 | Configurable window and 128x128 preset |
+| [`Embedded.Drivers.Displays.CH1116`](#ch1116-spi-monochrome-oleds) | SPI | Mono1 | 128x64 preset |
+| [`Embedded.Drivers.Displays.ST7565`](#st7565-and-st7565r-spi-monochrome-lcds) | SPI | Mono1 | Configurable window and GMG12864-06D 128x64 preset |
+| [`Embedded.Drivers.Displays.ST7567A`](#st7567a-spi-monochrome-lcds) | SPI | Mono1 | Configurable window and GM12864-01A 128x64 preset |
+| [`Embedded.Drivers.Displays.ST7735`](#st7735-spi-colour-displays) | SPI | RGB565 | Configurable window and 128x160 preset |
+| [`Embedded.Drivers.Displays.ST7789`](#st7789-spi-colour-displays) | SPI | RGB565 | 240x320 preset and Waveshare 240x280 Touch LCD preset |
+| [`Embedded.Drivers.Displays.ST7796`](#st7796-spi-colour-displays) | SPI | RGB565 | Configurable window and 320x480 preset |
+| [`Embedded.Drivers.Displays.ST77916`](#st77916-qspi-colour-displays) | QSPI | RGB565 | HD18004C18 360x360 round-panel preset |
+| [`Embedded.Drivers.Displays.ILI9341`](#ili9341-spi-colour-displays) | SPI | RGB565 | 240x320 panel |
+| [`Embedded.Drivers.Displays.GC9A01`](#gc9a01-and-gc9a01a-spi-round-displays) | SPI | RGB565 | Round 240x240 panel preset |
+| [`Embedded.Drivers.Displays.GC9D01`](#gc9d01-spi-round-displays) | SPI | RGB565 | Waveshare 0.71-inch round 160x160 panel preset |
+| [`Embedded.Drivers.Displays.JD9853`](#jd9853-spi-colour-displays) | SPI | RGB565 | 240x296 panel preset |
+| [`Embedded.Drivers.Displays.JD79660`](#jd79660-spi-four-colour-e-paper) | SPI | RGB565 | Waveshare 1.54-inch e-Paper (G) V1 preset |
+| [`Embedded.Drivers.Displays.SSD1681`](#ssd1681-spi-three-colour-e-paper) | SPI | RGB565 | Waveshare 1.54-inch e-Paper (B) V2 preset |
+| [`Embedded.Drivers.Displays.NV3030B`](#nv3030b-spi-colour-displays) | SPI | RGB565 | Waveshare 1.5-inch rounded 240x280 IPS preset |
 
 All concrete drivers implement `TDisplay`, so Graphics2D and UI code remains
 independent of the controller. Controller modules are linked only when imported.
@@ -281,9 +286,9 @@ The final two Boolean arguments select BGR component order and display
 inversion. ST7735 modules with the same visible dimensions are sold with
 different panel wiring, so these are panel properties rather than assumptions
 made by Graphics2D. The example selects RGB ordering and inverted drive, as
-required by the tested generic 128x160 module. A module showing cyan instead of
-red needs the other component order; a module showing photographic-negative
-colours needs the other inversion setting.
+required by the tested generic 128x160 module. If red and blue swap places,
+check RGB/BGR order. If black and white swap and red appears cyan, check
+inversion.
 
 `TST7735Display.Create()` also accepts arbitrary visible width and height,
 column and row RAM offsets, component order, inversion, and initial orientation.
@@ -295,6 +300,12 @@ Chip-select, data/command, and reset are configured as output GPIOs by
 `Initialize()`. Backlight control is deliberately separate: connect a
 current-limited module backlight to 3.3 V for always-on use, or control an
 appropriate backlight input/transistor through GPIO or PWM.
+
+The [static diagnostic](../tests/hardware/display/st7735_pico2w_bringup.bmx)
+and [Graphics2D animation](../tests/hardware/display/st7735_graphics2d_demo.bmx)
+include wiring for Pico 2 W at 20 MHz and the Pro Micro nRF52840 header
+at 8 MHz. The nRF52 build also uses the
+[SPI overlay](../tests/hardware/display/st7735_nrf52.overlay).
 
 ### ST7789 SPI colour displays
 
@@ -327,10 +338,13 @@ accepts smaller visible rasters and controller-RAM offsets for ST7789 modules
 whose panels expose only part of the 240x320 address space. A full-size RGB565
 framebuffer occupies 153,600 bytes.
 
-The Pico 2 W landscape example configures orientation 90, producing a logical
+The [Pico 2 W animation](../tests/hardware/display/st7789_graphics2d_demo.bmx)
+configures orientation 90, producing a logical
 320x240 Graphics2D view over the native portrait framebuffer. Its bouncing-ball
 animation presents only the old and new sprite rectangles and sustains 49
 frames per second on the tested module at 12 MHz SPI.
+The [static diagnostic](../tests/hardware/display/st7789_pico2w_bringup.bmx)
+shows the same panel in portrait.
 
 #### Waveshare 1.69-inch Touch LCD
 
@@ -403,8 +417,9 @@ The final two Boolean values in the example select BGR component order and
 inverted display drive, as required by the tested generic eight-pin module;
 other ST7796 panels may require different values.
 
-The Pico 2 W hardware examples include a full-panel colour-bar diagnostic and
-a Graphics2D animation. The animation keeps a complete framebuffer but presents
+The Pico 2 W examples include a [full-panel diagnostic](../tests/hardware/display/st7796_pico2w_bringup.bmx)
+and a [Graphics2D animation](../tests/hardware/display/st7796_graphics2d_demo.bmx).
+The animation keeps a complete framebuffer but presents
 only the previous and current sprite rectangles, clipping foreground
 recomposition to that same area. The tested Pico 2 W and generic eight-pin
 panel sustain approximately 46-48 frames per second at 12 MHz with that method.
@@ -420,7 +435,11 @@ data/command and reset GPIOs, component order, inversion, and initial
 orientation. As with the ST drivers, the application owns SPI pin routing and
 clock selection, and no MISO connection is required for display-only use.
 
-The same portable driver has been validated on Pico and ESP32-S3. Modules which
+The driver has been validated on [Pico 2 W](../tests/hardware/display/ili9341_pico2w_bringup.bmx)
+and [ESP32-S3](../tests/hardware/display/ili9341_esp32s3_bringup.bmx).
+Both diagnostics use 12 MHz SPI, BGR order, and normal output. The
+[animation](../tests/hardware/display/ili9341_graphics2d_demo.bmx)
+includes both wiring configurations. Modules which
 also carry an XPT2046 touch controller or SD-card slot expose those as separate
 SPI devices with their own chip-select lines; importing the display driver does
 not claim or configure them.
@@ -432,11 +451,15 @@ panels. `Create128x128()` covers the common full-size OLED, while `Create()`
 accepts smaller visible windows and controller-RAM offsets. Reset is optional
 when the module does not expose it. Dirty updates are expanded to the
 controller's eight-pixel page boundaries.
+The [static diagnostic](../tests/hardware/display/sh1107_pico2w_bringup.bmx)
+and [animation](../tests/hardware/display/sh1107_graphics2d_demo.bmx)
+use 8 MHz SPI on Pico 2 W without a separate reset connection.
 
 ### CH1116 SPI monochrome OLEDs
 
 `Embedded.Drivers.Displays.CH1116` provides page-based Mono1 presentation.
-Build and upload were verified on ESP32-C6-N4, but the available panel exhibited
+The [diagnostic](../tests/hardware/display/ch1116_esp32c6_bringup.bmx)
+was built and uploaded on ESP32-C6-N4 at 1 MHz SPI. The available panel exhibited
 missing rows even in controller all-pixels-on mode. Visual validation is pending
 a replacement panel.
 
@@ -450,8 +473,9 @@ according to the module's power and current requirements, independently of SPI.
 The optional font ROM is a separate peripheral and is not required to render
 Graphics2D bitmap fonts.
 
-The ESP32-C6-N4 diagnostic and bouncing-ball example are in
-[`tests/hardware/display`](../tests/hardware/display).
+The ESP32-C6-N4 [diagnostic](../tests/hardware/display/st7567a_esp32c6_bringup.bmx)
+uses 1 MHz SPI. The [bouncing-ball example](../tests/hardware/display/st7567a_graphics2d_demo.bmx)
+uses 4 MHz with the same pin constants.
 
 ### ST7565 and ST7565R SPI monochrome LCDs
 
@@ -463,8 +487,9 @@ appropriate current limiting for the module's LED anode and cathode.
 The font ROM is a separate SPI peripheral and is optional when rendering
 Graphics2D bitmap fonts.
 
-The ESP32-C6-N4 diagnostic and animation examples are in
-[`tests/hardware/display`](../tests/hardware/display).
+The ESP32-C6-N4 [diagnostic](../tests/hardware/display/st7565_esp32c6_bringup.bmx)
+uses 1 MHz SPI. The [animation](../tests/hardware/display/st7565_graphics2d_demo.bmx)
+uses 4 MHz with the same pin constants.
 
 ### ST77916 QSPI colour displays
 

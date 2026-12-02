@@ -398,9 +398,11 @@ are merged. If the bounded list is exceeded, or dirty coverage becomes large,
 it deterministically falls back to a full-screen update. A successful
 `PresentDirty()` clears the tracker; a failed transfer retains it for retry.
 
-Dirty presentation reduces transferred pixels, not necessarily drawing work.
-Redraw only changed content where practical, while ensuring that every old
-pixel which must disappear is also repainted.
+On drivers with partial presentation, dirty regions reduce transferred
+pixels. Repaint each old pixel that must disappear as well as the new content.
+The JD79660 and SSD1681 e-paper drivers combine dirty regions into one full
+refresh that can block for tens of seconds. Batch drawing changes before
+presenting to those panels.
 
 ### Discard presentation
 

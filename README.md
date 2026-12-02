@@ -80,21 +80,13 @@ and other capabilities that do not share equivalent semantics.
 | `Embedded.Sensors.Temperature` | Celsius readings with source classification (device or ambient) |
 | `Embedded.Hardware.PWM` | Pin-oriented frequency, polarity, enable, and 16-bit-scaled duty control |
 | `Embedded.Hardware.I2C` | Master setup, deadline reads and writes, and repeated-Start write/read transactions |
-| `Embedded.Hardware.SPI` | 8-bit and 16-bit blocking simplex and full-duplex transfers, including omitted RX/TX signals for one-way devices |
+| `Embedded.Hardware.SPI` | 8-bit and 16-bit blocking simplex and full-duplex transfers, with optional omission of unused data pins where the target supports it |
 | `Embedded.Hardware.QSPI` | Single-line command/address and single- or quad-line payload transfers on ESP32 and Pico |
 | [`Embedded.Drivers.Display`](drivers.mod/README.md#display-architecture) | Mono1, RGB565, and RGB888 raster buffers with full or dirty-region presentation |
 | [`Embedded.Drivers.Display.Image`](drivers.mod/README.md#images-and-bitmaps) | Validated firmware-resident Mono1, RGB565, and RGB888 images with transparency, clipping, tinting, and scaling |
 | [`Embedded.Drivers.Display.Font`](drivers.mod/README.md#bitmap-fonts-and-text) | Allocation-free Unicode bitmap-font measurement and rendering |
 | [`Embedded.Drivers.Display.Fonts.*`](drivers.mod/README.md#bitmap-fonts-and-text) | Independently imported ANAKRON, Cozette, Scientifica, Spleen, Tamzen, and Terminus bitmap fonts |
-| [`Embedded.Drivers.Displays.SSD1306`](drivers.mod/README.md#ssd1306-i2c-monochrome-displays) | Portable I2C SSD1306 OLED driver, including the 72x40 0.42-inch panel preset |
-| [`Embedded.Drivers.Displays.SH1107`](drivers.mod/README.md#sh1107-spi-monochrome-displays) | Configurable SPI SH1107 monochrome OLED driver with a 128x128 preset |
-| [`Embedded.Drivers.Displays.ST7735`](drivers.mod/README.md#st7735-spi-colour-displays) | Configurable SPI ST7735 colour TFT driver with RGB565 and dirty-region presentation |
-| [`Embedded.Drivers.Displays.ST7789`](drivers.mod/README.md#st7789-spi-colour-displays) | Configurable SPI ST7789 colour TFT driver with a full-size 240x320 preset |
-| [`Embedded.Drivers.Displays.ST7796`](drivers.mod/README.md#st7796-spi-colour-displays) | Configurable SPI ST7796 320x480 colour TFT driver with RGB565 and dirty-region presentation |
-| [`Embedded.Drivers.Displays.ST77916`](drivers.mod/README.md#st77916-qspi-colour-displays) | QSPI RGB565 colour TFT driver with selectable panel initialization and HD18004C18 360x360 preset |
-| [`Embedded.Drivers.Displays.ILI9341`](drivers.mod/README.md#ili9341-spi-colour-displays) | Portable SPI ILI9341 240x320 colour TFT driver with RGB565 presentation |
-| [`Embedded.Drivers.Displays.GC9A01`](drivers.mod/README.md#gc9a01-and-gc9a01a-spi-round-displays) | SPI RGB565 colour TFT driver with configurable round 240x240 panel preset |
-| [`Embedded.Drivers.Displays.JD9853`](drivers.mod/README.md#jd9853-spi-colour-displays) | SPI RGB565 colour TFT driver with configurable 240x296 panel preset |
+| [`Embedded.Drivers.Displays.*`](drivers.mod/README.md#driver-catalogue) | Controller drivers for LCD, OLED, and e-paper panels |
 | [`Embedded.Drivers.Touch`](drivers.mod/README.md#touch-input) | Controller-neutral multitouch polling translated to standard `BRL.Event` touch events |
 | [`Embedded.Graphics2D`](graphics2d.mod/README.md) | Optional Max2D-style stateful drawing facade over portable display buffers |
 | [`Embedded.Graphics2D.Sprite`](graphics2d.mod/README.md#sprite-sheets-and-animation) | Flash-resident sprite sheets, atlas metadata, and deterministic animation playback |
