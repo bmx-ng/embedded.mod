@@ -772,9 +772,9 @@ with its existing pull-ups, at 100 kHz. Build it with
 `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano <fixture.bmx>`.
 Check for `0123456789ABCDEF` on row one and changing brightness on row
 two. The backlight should dim and brighten as the percentage changes.
-On the Nano, the LCD and backlight both accepted I2C writes at 100 kHz.
-The fixture successfully sent both the 20% and 100% brightness settings.
-Visual confirmation is pending.
+On the ESP32-P4-NANO at 100 kHz I2C, both text rows rendered correctly
+and the backlight visibly dimmed and brightened between 20% and 100%
+PWM duty cycle.
 
 ## Touch input
 
