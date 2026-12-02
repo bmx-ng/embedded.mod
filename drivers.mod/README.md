@@ -704,7 +704,9 @@ and left unwired. The diagnostic refreshes once at 2 MHz SPI, then leaves
 the panel in deep sleep. Build it with
 `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano -heap-region psram -heap 512k <fixture.bmx>`.
 Check the three labelled swatches, the text, the two borders, and the
-clipped marks when the image settles. Hardware validation is pending.
+clipped marks when the image settles. On the ESP32-P4-NANO at 2 MHz SPI,
+the diagnostic completed its refresh and entered deep sleep after
+22.6 seconds. Visual confirmation is pending.
 
 ## Touch input
 
