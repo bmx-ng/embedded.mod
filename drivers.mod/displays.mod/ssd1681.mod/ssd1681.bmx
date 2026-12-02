@@ -3,7 +3,7 @@
 SuperStrict
 
 Rem
-bbdoc: SSD1681-family four-colour e-paper over portable SPI.
+bbdoc: SSD1681 three-colour e-paper over portable SPI.
 about: Presentation converts RGB565 to black, white or red and
 performs a synchronous full refresh. The panel enters deep sleep after
 each successful refresh and retains the image.
