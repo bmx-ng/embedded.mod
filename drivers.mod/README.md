@@ -58,6 +58,7 @@ application configuration.
 | `Embedded.Drivers.Displays.GC9D01` | SPI | RGB565 | Waveshare 0.71-inch round 160x160 panel preset |
 | `Embedded.Drivers.Displays.JD9853` | SPI | RGB565 | 240x296 panel preset |
 | `Embedded.Drivers.Displays.JD79660` | SPI | 2-bit four-colour from RGB565 | Waveshare 1.54-inch e-Paper (G) V1 preset |
+| `Embedded.Drivers.Displays.SSD1681` | SPI | Black and red bit planes from RGB565 | Waveshare 1.54-inch e-Paper (B) V2 preset |
 | `Embedded.Drivers.Displays.NV3030B` | SPI | RGB565 | Waveshare 1.5-inch rounded 240x280 IPS preset |
 
 All concrete drivers implement `TDisplay`, so Graphics2D and UI code remains
@@ -680,6 +681,30 @@ The V1 panel with the Rev2.1 adapter was tested on the ESP32-P4-NANO
 at 2 MHz SPI. All four labelled swatches matched their ink colours.
 The diagnostic completed its refresh and entered deep sleep after
 20.6 seconds.
+
+### SSD1681 SPI three-colour e-paper
+
+`TSSD1681Config.Waveshare154BV2()` describes the Waveshare 1.54-inch
+e-Paper Module (B) with a V2 sticker and a 200x200 screen. The
+[Waveshare V2 specification](https://files.waveshare.com/upload/9/9e/1.54inch-e-paper-b-v2-specification.pdf)
+identifies the SSD1681 controller, and the
+[reference driver](https://github.com/waveshareteam/e-Paper/blob/master/RaspberryPi_JetsonNano/c/lib/e-Paper/EPD_1in54b_V2.c)
+defines the black and red RAM writes and the full update sequence.
+
+Draw in RGB565 with Graphics2D. The driver maps colours to black, white
+or red, sends separate black and red bit planes, waits for active-high
+BUSY to clear, and puts the panel in deep sleep. Each presentation
+refreshes the entire panel. Dirty regions are combined into one refresh.
+The physical image remains visible during sleep.
+
+The [static diagnostic](../tests/hardware/display/ssd1681_p4_nano_bringup.bmx)
+uses the same P1 wiring as the four-colour e-paper diagnostic above.
+BUSY connects to GPIO5 (pin 11), and GPIO23 is reserved for SPI receive
+and left unwired. The diagnostic refreshes once at 2 MHz SPI, then leaves
+the panel in deep sleep. Build it with
+`bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano -heap-region psram -heap 512k <fixture.bmx>`.
+Check the three labelled swatches, the text, the two borders, and the
+clipped marks when the image settles. Hardware validation is pending.
 
 ## Touch input
 
