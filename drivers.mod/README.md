@@ -20,6 +20,7 @@ Choose the smallest layer that meets the application's needs:
 | Need | Import |
 | --- | --- |
 | Own a framebuffer and present it to a controller | `Embedded.Drivers.Display` plus one `Embedded.Drivers.Displays.*` module |
+| Write to a 16x2 character LCD | [`Embedded.Drivers.Displays.AIP31068`](#aip31068l-character-lcds) |
 | Draw shapes, text, images, and sprites | `Embedded.Graphics2D` |
 | Build dashboards or interactive controls | `Embedded.UI`, with `Embedded.UI.Interactive` when input is required |
 | Receive portable touch events | `Embedded.Drivers.Touch` plus the matching touch controller adapter |
@@ -43,6 +44,9 @@ On ESP32 and nRF52, the fixtures supply a free receive GPIO and leave it
 unwired.
 
 ## Driver catalogue
+
+This table covers framebuffer-based displays. For the Waveshare LCD1602,
+see [AiP31068L character LCDs](#aip31068l-character-lcds).
 
 | Module | Bus | Preferred framebuffer | Included configuration |
 | --- | --- | --- | --- |
@@ -737,6 +741,40 @@ The diagnostic completed its refresh and entered deep sleep after
 22.6 seconds. At orientation zero the image is upside down relative
 to the board's printed label. Set `config.orientation = DisplayOrientation180`
 before creating the display to align the image with the label.
+
+### AiP31068L character LCDs
+
+The [Waveshare LCD1602 I2C Module (Blue)](https://www.waveshare.com/wiki/LCD1602_I2C_Module_%28Blue%29)
+has 16 columns and two rows. The AiP31068L renders characters using its
+built-in font. Import `Embedded.Drivers.Displays.AIP31068` to write text
+at seven-bit address `$3e`. `WriteAt(column, row, text)` clips at the end
+of the row, and `WriteRow(row, text)` also pads short text with spaces.
+Row and column numbers start at zero. Use printable ASCII; other
+characters are replaced with question marks.
+
+The adjustable version has a separate SN3193 controller at seven-bit
+address `$6b`. Import `Embedded.Drivers.Backlight.SN3193` and select
+output 1. `SetBrightness()` accepts a PWM duty cycle from 0 to 100
+percent. Text and brightness can be updated independently.
+
+The [LCD1602 diagnostic](../tests/hardware/display/aip31068_p4_nano_bringup.bmx)
+uses this wiring on the Waveshare ESP32-P4-NANO's P1 header:
+
+| LCD signal | Nano signal | P1 pin |
+| --- | --- | --- |
+| VCC | 3V3 | 1 |
+| GND | GND | 6 |
+| SDA | GPIO7 | 3 |
+| SCL | GPIO8 | 5 |
+
+The fixture uses the same I2C bus as the Nano's onboard audio codec,
+with its existing pull-ups, at 100 kHz. Build it with
+`bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano <fixture.bmx>`.
+Check for `0123456789ABCDEF` on row one and changing brightness on row
+two. The backlight should dim and brighten as the percentage changes.
+On the Nano, the LCD and backlight both accepted I2C writes at 100 kHz.
+The fixture successfully sent both the 20% and 100% brightness settings.
+Visual confirmation is pending.
 
 ## Touch input
 
