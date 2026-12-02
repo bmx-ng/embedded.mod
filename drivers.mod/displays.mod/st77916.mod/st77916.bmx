@@ -145,6 +145,14 @@ Type TST77916Display Extends TDisplay
 
 	Rem
 	bbdoc: Synchronously sends a clipped RGB565 rectangle using QSPI.
+	param: Pointer to the complete raster.
+	param: Row stride in bytes.
+	param: Pixel format, which must be DisplayPixelFormatRGB565.
+	param: Requested left edge.
+	param: Requested top edge.
+	param: Requested width.
+	param: Requested height.
+	returns: True on success, or a DisplayError value.
 	End Rem
 	Method PresentPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, x:Int, y:Int, width:Int, height:Int) Override
 		If Not initialized Or Not pixels Or stride < displayWidth * 2 Or width <= 0 Or height <= 0 Then Return DisplayErrorInvalidArgument

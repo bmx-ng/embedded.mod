@@ -4,11 +4,13 @@ The individual `.bmx` files are hardware or build fixtures. UI changes should
 at minimum preserve the broad conformance suite, the steady-state allocation
 test and the three firmware tiers.
 
-Hardware bring-up programs which require explicitly wired peripherals live
-under `tests/hardware`. They are not part of unattended conformance runs. The
-ST7735 Pico 2 W fixture documents its SPI0 wiring in constants and presents
-RGB colour bars, text, and primitive drawing through the normal Graphics2D
-framebuffer path.
+Hardware bring-up programs require explicitly wired peripherals and run
+outside unattended conformance. The [display driver catalogue](../drivers.mod/README.md#driver-catalogue)
+links to each controller's setup and available examples. Display fixtures
+live under [`tests/hardware/display`](hardware/display). Start with the
+static pattern to check colour, geometry, and clipping. Use the animation
+to check partial updates on LCD and OLED panels that support them. The
+e-paper fixtures present one static frame and put the panel to sleep.
 
 ## UI firmware-tier matrix
 

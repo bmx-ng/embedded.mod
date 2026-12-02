@@ -129,6 +129,8 @@ Type TJD79660Display Extends TDisplay
 
 	Rem
 	bbdoc: Enables or disables future updates. The panel retains its current image.
+	param: True to allow subsequent refreshes.
+	returns: True if the display was initialized.
 	End Rem
 	Method SetEnabled:Int(enabled:Int) Override
 		If Not initialized Then Return False
@@ -145,6 +147,14 @@ Type TJD79660Display Extends TDisplay
 
 	Rem
 	bbdoc: Refreshes the entire panel from the supplied RGB565 raster.
+	param: Pointer to the complete raster.
+	param: Row stride in bytes.
+	param: Pixel format, which must be DisplayPixelFormatRGB565.
+	param: Requested left edge.
+	param: Requested top edge.
+	param: Requested width.
+	param: Requested height.
+	returns: True on success, or a DisplayError value.
 	about: The refresh uses the panel's waveform and may take tens of seconds.
 	Any requested region results in a complete refresh.
 	End Rem
@@ -167,6 +177,13 @@ Type TJD79660Display Extends TDisplay
 
 	Rem
 	bbdoc: Presents all dirty rectangles in a single full refresh.
+	param: The complete RGB565 raster.
+	param: Requested left edges.
+	param: Requested top edges.
+	param: Requested widths.
+	param: Requested heights.
+	param: Number of requested rectangles.
+	returns: True on success, or a DisplayError value.
 	End Rem
 	Method PresentRegions:Int(buffer:TDisplayBuffer, x:Int Ptr, y:Int Ptr, ..
 			width:Int Ptr, height:Int Ptr, count:Int) Override
