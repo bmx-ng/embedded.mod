@@ -1,0 +1,24 @@
+Adafruit SHARP Memory LCD 400x240 on ESP32-P4-NANO, SPI 1000000 Hz
+SCROLL,mode=driver_full,hz=2000000,frames=48,total_us=3092645,draw_us=659637,wait_us=2411375,bytes=599136,allocations=0,final_hash=3179616415
+SCROLL,mode=driver_diff,hz=2000000,frames=48,total_us=1780353,draw_us=659617,wait_us=1099186,bytes=271536,allocations=0,final_hash=3179616415
+SCROLL,mode=driver_full,hz=2500000,frames=48,total_us=2613168,draw_us=659652,wait_us=1931971,bytes=599136,allocations=0,final_hash=3179616415
+SCROLL,mode=driver_diff,hz=2500000,frames=48,total_us=1562933,draw_us=659597,wait_us=881774,bytes=271536,allocations=0,final_hash=3179616415
+SCROLL,mode=driver_full,hz=3000000,frames=48,total_us=2293497,draw_us=659642,wait_us=1612293,bytes=599136,allocations=0,final_hash=3179616415
+SCROLL,mode=driver_diff,hz=3000000,frames=48,total_us=1418068,draw_us=659602,wait_us=736882,bytes=271536,allocations=0,final_hash=3179616415
+SCROLL,mode=driver_full,hz=4000000,frames=48,total_us=1893910,draw_us=659666,wait_us=1212702,bytes=599136,allocations=0,final_hash=3179616415
+SCROLL,mode=driver_diff,hz=4000000,frames=48,total_us=1236967,draw_us=659632,wait_us=555753,bytes=271536,allocations=0,final_hash=3179616415
+SCROLL,mode=dma_serial,hz=2000000,frames=48,total_us=3090774,draw_us=671029,wait_us=2399163,bytes=599136,allocations=0,final_hash=3179616415
+SCROLL,mode=dma_overlap,hz=2000000,frames=48,total_us=2413473,draw_us=674477,wait_us=1718437,bytes=599136,allocations=0,final_hash=3179616415
+SCROLL,mode=dma_overlap_diff,hz=2000000,frames=48,total_us=1106268,draw_us=681052,wait_us=404666,bytes=271536,allocations=0,final_hash=3179616415
+SCROLL,mode=dma_serial,hz=2500000,frames=48,total_us=2624458,draw_us=684084,wait_us=1919795,bytes=599136,allocations=0,final_hash=3179616415
+SCROLL,mode=dma_overlap,hz=2500000,frames=48,total_us=1934455,draw_us=688090,wait_us=1225735,bytes=599136,allocations=0,final_hash=3179616415
+SCROLL,mode=dma_overlap_diff,hz=2500000,frames=48,total_us=906179,draw_us=696647,wait_us=188970,bytes=271536,allocations=0,final_hash=3179616415
+SCROLL,mode=dma_serial,hz=3000000,frames=48,total_us=2282645,draw_us=661932,wait_us=1600237,bytes=599136,allocations=0,final_hash=3179616415
+SCROLL,mode=dma_overlap,hz=3000000,frames=48,total_us=1614374,draw_us=663253,wait_us=930628,bytes=599136,allocations=0,final_hash=3179616415
+SCROLL,mode=dma_overlap_diff,hz=3000000,frames=48,total_us=806050,draw_us=666278,wait_us=119247,bytes=271536,allocations=0,final_hash=3179616415
+SCROLL,mode=dma_serial,hz=4000000,frames=48,total_us=1889379,draw_us=668095,wait_us=1200813,bytes=599136,allocations=0,final_hash=3179616415
+SCROLL,mode=dma_overlap,hz=4000000,frames=48,total_us=1215105,draw_us=670599,wait_us=523975,bytes=599136,allocations=0,final_hash=3179616415
+SCROLL,mode=dma_overlap_diff,hz=4000000,frames=48,total_us=723954,draw_us=674954,wait_us=28465,bytes=271536,allocations=0,final_hash=3179616415
+SCROLL,done
+Adafruit SHARP Memory LCD 400x240 on ESP32-P4-NANO, SPI 1000000 Hz
+SCROLL,rated_demo

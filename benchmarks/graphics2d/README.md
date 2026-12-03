@@ -950,3 +950,38 @@ One full Mono1 raster costs 12,000 bytes. A single 12-row strip needs 600
 bytes; both use the 1,024-byte packet buffer and the driver has a 32-byte
 row mask. The benchmark holds additional full rasters for comparisons.
 [Board capture](results/esp32_p4_nano_sharp_400x240_2026-12-03.log).
+
+#### Sky Post parallax scroll
+
+A 400×240 Mono1 airship scene scrolls clouds, mountains, hills and a foreground
+fence at different speeds. The P4 redraws the entire landscape each update.
+The five modes replay the same 48 phases. Each checks all visible framebuffer
+bytes by CRC against a tightly packed raster for that phase. The final DMA
+completion is included. The table gives unpaced updates per second.
+
+| SPI MHz | Driver, full | Driver, changed rows | Single DMA, full | Double DMA, full | Double DMA, changed rows |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2.0 | 15.5 | 27.0 | 15.5 | 19.9 | 43.4 |
+| 2.5 | 18.4 | 30.7 | 18.3 | 24.8 | 53.0 |
+| 3.0 | 20.9 | 33.8 | 21.0 | 29.7 | 59.5 |
+| 4.0 | 25.3 | 38.8 | 25.4 | 39.5 | 66.3 |
+
+Each full frame sends 12,482 bytes. Comparing consecutive frames reduces the
+mean to 5,657 bytes (108.75 of 240 rows). The blocking comparison needs a
+12,000-byte shadow. The DMA experiment uses one or two 12,480-byte aligned
+rasters with space for row headers. The changed-row DMA mode also uses one
+12,480-byte packet buffer, for 37,440 bytes of transport and raster storage.
+All timed loops reported zero managed allocations. At 4 MHz drawing alone
+takes about 14 ms per frame, which limits further gains from faster transfers.
+
+Build the fixture for `waveshare_esp32_p4_nano` with a 192k managed heap.
+This capture used ESP-IDF performance optimisation
+(`CONFIG_COMPILER_OPTIMIZATION_PERF=y`, `-O2`). The fixture uses SPI2 on
+GPIO20/21/22 for clock, data and CS. Rates above the specified 2 MHz maximum
+are experimental. The operator noticed no visual issues during the clock
+sweep on this setup. The panel is write-only. After a six-second labelled
+pass at each speed, the demo runs continuously with changed-row DMA at
+2 MHz and a 30 fps target. The native transport is specific to this fixture.
+
+[Demo source](../../tests/hardware/display/sharpmemory_parallax.bmx) ·
+[Board capture](results/esp32_p4_nano_sharp_parallax_2026-12-03.log).
