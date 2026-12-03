@@ -1,6 +1,7 @@
 SuperStrict
 
 Framework BRL.StandardIO
+Import Embedded.Drivers.Display.Fonts.Spleen.Size5x8
 Import Embedded.Drivers.Display.Fonts.Spleen.Size8x16
 Import Embedded.Graphics2D
 Import Embedded.System.Time
@@ -17,7 +18,14 @@ SetFont(Spleen8x16Font())
 DrawText("SHARP Memory LCD", 136, 22)
 DrawText("Graphics2D row updates", 112, 212)
 
+Const CounterWidth:Int = 55
+Const CounterY:Int = 16
+Local counterX:Int = GraphicsWidth() - CounterWidth - 12
+SetFont(Spleen5x8Font())
+DrawText("FPS --.-", counterX, CounterY)
+
 Const Radius:Int = 12
+Const FramePeriodUs:ULong = 16667
 Local x:Int = 55
 Local y:Int = 85
 Local dx:Int = 3
@@ -27,7 +35,9 @@ If Present() <= 0 Then RuntimeError "SHARP Memory LCD initial presentation faile
 SetDirtyTracking(True)
 
 Local frames:Int
-Local measurementStart:ULong = MonotonicMilliseconds()
+Local displayedTenths:ULong = $ffffffff
+Local measurementStart:ULong = MonotonicMicroseconds()
+Local nextFrame:ULong = measurementStart
 While True
 	SetColor(255, 255, 255)
 	FillCircle(x, y, Radius)
@@ -43,11 +53,30 @@ While True
 	If Not display.ServiceVCOM() Then RuntimeError "SHARP Memory LCD VCOM service failed"
 
 	frames :+ 1
-	Local now:ULong = MonotonicMilliseconds()
-	If now - measurementStart >= 1000 Then
-		Print "SHARP Memory LCD animation FPS: " + (ULong(frames) * 1000 / (now - measurementStart))
+	nextFrame :+ FramePeriodUs
+	' Give the ESP32 idle task time even when the remaining sleep is below one tick.
+	Delay(0)
+	Local now:ULong = MonotonicMicroseconds()
+	If now < nextFrame Then
+		SleepMicroseconds(nextFrame - now)
+	Else
+		nextFrame = now
+	End If
+
+	now = MonotonicMicroseconds()
+	Local elapsed:ULong = now - measurementStart
+	If elapsed >= 1000000 Then
+		Local tenths:ULong = (ULong(frames) * 10000000 + elapsed / 2) / elapsed
+		Local fps:String = (tenths / 10) + "." + (tenths Mod 10)
+		Print "SHARP Memory LCD animation FPS: " + fps
+		If tenths <> displayedTenths Then
+			SetColor(255, 255, 255)
+			FillRect(counterX, CounterY, CounterWidth, 8)
+			SetColor(0, 0, 0)
+			DrawText("FPS " + fps, counterX, CounterY)
+			displayedTenths = tenths
+		End If
 		frames = 0
 		measurementStart = now
 	End If
-	SleepMilliseconds(16)
 Wend

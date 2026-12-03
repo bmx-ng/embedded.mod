@@ -777,7 +777,13 @@ GPIO23 is reserved for SPI receive and left unwired. Build either example
 with `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano <fixture.bmx>`.
 Check the upright TOP marker, two complete borders, clipped edge marks,
 and alternating one-pixel lines in the static diagnostic. The animation
-moves a ball inside a stationary frame using dirty-row updates.
+moves a ball inside a stationary frame using dirty-row updates paced at
+60 fps. The frame interval includes the SPI transfer and a short wait
+that lets the ESP32 idle task run. The upper-right counter shows the
+measured frame rate, sampled once a second.
+
+The static diagnostic was visually verified on the Adafruit 4694 with
+the wiring above at 1 MHz SPI.
 
 ### AiP31068L character LCDs
 
