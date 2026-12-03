@@ -89,6 +89,9 @@ and other capabilities that do not share equivalent semantics.
 | [`Embedded.Drivers.Displays.*`](drivers.mod/README.md#driver-catalogue) | Controller drivers for LCD, OLED, and e-paper panels |
 | [`Embedded.Drivers.Touch`](drivers.mod/README.md#touch-input) | Controller-neutral multitouch polling translated to standard `BRL.Event` touch events |
 | [`Embedded.Graphics2D`](graphics2d.mod/README.md) | Optional Max2D-style stateful drawing facade over portable display buffers |
+| [`Embedded.Graphics2D.Partial`](docs/graphics2d-partial-rendering.md#single-strip-replay-and-retained-ui) | Replayable drawing with configurable strip memory |
+| [`Embedded.Graphics2D.Commands`](docs/graphics2d-partial-rendering.md#retained-rectangle-and-sprite-commands) | Bounded retained rectangles, gradients and sprites |
+| [`Embedded.UI.Partial`](docs/graphics2d-partial-rendering.md#single-strip-replay-and-retained-ui) | Retained UI with partial display buffers |
 | [`Embedded.Graphics2D.Sprite`](graphics2d.mod/README.md#sprite-sheets-and-animation) | Flash-resident sprite sheets, atlas metadata, and deterministic animation playback |
 | [`Embedded.UI`](ui.mod/README.md) | Lightweight retained widget trees and passive presentation, with optional controls and touch adapters |
 | `Embedded.Hardware.UART` | Controller setup, pin routing, framing, flow control, synchronous I/O, deadlines, break, and error state |

@@ -25,8 +25,8 @@ Extern "C"
 		bufferHeight:Int, x:Int, y:Int, width:Int, height:Int, color:UInt) = ..
 		"bmx_embedded_display_fill_mono1"
 	Function _DisplayFillRGB565(pixels:Byte Ptr, stride:Int, bufferWidth:Int, ..
-		bufferHeight:Int, x:Int, y:Int, width:Int, height:Int, color:UInt) = ..
-		"bmx_embedded_display_fill_rgb565"
+		bufferHeight:Int, format:Int, x:Int, y:Int, width:Int, height:Int, color:UInt) = ..
+		"bmx_embedded_display_fill_ordered_rgb565"
 	Function _DisplayDrawLine(pixels:Byte Ptr, stride:Int, bufferWidth:Int, ..
 		bufferHeight:Int, format:Int, x0:Int, y0:Int, x1:Int, y1:Int, color:UInt) = ..
 		"bmx_embedded_display_draw_line"
@@ -52,7 +52,7 @@ Extern "C"
 	Function _DisplayDrawArc(pixels:Byte Ptr, stride:Int, bufferWidth:Int, ..
 		bufferHeight:Int, format:Int, centerX:Int, centerY:Int, radius:Int, ..
 		startDegrees:Int, sweepDegrees:Int, lineWidth:Int, clipX:Int, clipY:Int, ..
-		clipWidth:Int, clipHeight:Int, color:UInt) = "bmx_embedded_display_draw_arc"
+		clipWidth:Int, clipHeight:Int, color:UInt, cache:Int Ptr, cacheWords:Int) = "bmx_embedded_display_draw_arc_with_cache"
 	Function _DisplayDrawRoundRect(pixels:Byte Ptr, stride:Int, bufferWidth:Int, ..
 		bufferHeight:Int, format:Int, x:Int, y:Int, width:Int, height:Int, radius:Int, ..
 		clipX:Int, clipY:Int, clipWidth:Int, clipHeight:Int, color:UInt) = ..
@@ -81,6 +81,11 @@ End Rem
 Const DisplayPixelFormatRGB888:Int = 3
 
 Rem
+bbdoc: RGB565 raster pixels stored most-significant byte first for direct display transfers.
+End Rem
+Const DisplayPixelFormatRGB565BE:Int = 4
+
+Rem
 bbdoc: A generic display operation failure.
 End Rem
 Const DisplayErrorGeneric:Int = -1
@@ -94,6 +99,11 @@ Rem
 bbdoc: One or more display operation arguments are invalid.
 End Rem
 Const DisplayErrorInvalidArgument:Int = -5
+
+Rem
+bbdoc: The display does not implement this optional presentation operation.
+End Rem
+Const DisplayErrorUnsupportedOperation:Int = -6
 
 Rem
 bbdoc: The display accepts presentation rectangles smaller than the complete frame.
@@ -129,6 +139,18 @@ Rem
 bbdoc: Compatible image copies and scaling may use a target-specific hardware engine.
 End Rem
 Const DisplayCapabilityAcceleratedBlit:Int = 64
+
+Rem
+bbdoc: Accepts a region-sized raster whose first pixel maps to a destination rectangle.
+about: Query this before allocating a partial draw buffer. Presentation is
+synchronous, so the caller may reuse the source after the call returns.
+End Rem
+Const DisplayCapabilityLocalPresent:Int = 128
+
+Rem
+bbdoc: Accepts one in-flight local submission through BeginLocalRegion and FinishLocalRegion.
+End Rem
+Const DisplayCapabilityQueuedLocalPresent:Int = 256
 
 Rem
 bbdoc: Uses the display's unrotated native orientation.
@@ -172,7 +194,7 @@ Function DisplayPixelFormatBits:Int(format:Int)
 	Select format
 		Case DisplayPixelFormatMono1
 			Return 1
-		Case DisplayPixelFormatRGB565
+		Case DisplayPixelFormatRGB565, DisplayPixelFormatRGB565BE
 			Return 16
 		Case DisplayPixelFormatRGB888
 			Return 24
@@ -195,7 +217,7 @@ Function DisplayMinimumStride:Int(width:Int, format:Int)
 	Select format
 		Case DisplayPixelFormatMono1
 			Return (width + 7) / 8
-		Case DisplayPixelFormatRGB565
+		Case DisplayPixelFormatRGB565, DisplayPixelFormatRGB565BE
 			Return width * 2
 		Case DisplayPixelFormatRGB888
 			Return width * 3
@@ -219,6 +241,7 @@ Type TDisplayBuffer
 	Field storage:Byte[]
 	Field externalStorage:Byte Ptr
 	Field bufferSize:Int
+	Field arcGeometry:Int[]
 
 	Public
 	Rem
@@ -335,6 +358,24 @@ Type TDisplayBuffer
 	End Method
 
 	Rem
+	bbdoc: Changes the row layout of managed scratch storage without reallocating it.
+	about: The dimensions must fit in the original byte array. This reinterprets
+	existing bytes. Redraw after changing layout. Complete pending transfers
+	before changing a buffer used for DMA.
+	End Rem
+	Method SetPackedLayout:Int(width:Int, height:Int)
+		If Not storage Or width <= 0 Or height <= 0 Then Return False
+		Local bits:Int = DisplayPixelFormatBits(bufferFormat)
+		Local stride:Long = (Long(width) * bits + 7) / 8
+		If stride <= 0 Or stride > storage.Length / height Then Return False
+		bufferWidth = width
+		bufferHeight = height
+		bufferStride = Int(stride)
+		bufferSize = bufferStride * height
+		Return True
+	End Method
+
+	Rem
 	bbdoc: Retargets a buffer created by CreateExternal to equally sized storage.
 	param: A pointer to replacement storage with the same size and layout.
 	returns: True when the external buffer was retargeted successfully.
@@ -394,12 +435,13 @@ Type TDisplayBuffer
 				Else
 					pixels[offset] :& ~mask
 				End If
-			Case DisplayPixelFormatRGB565
+			Case DisplayPixelFormatRGB565, DisplayPixelFormatRGB565BE
 				offset = y * bufferStride + x * 2
 				Local red:UInt = (color Shr 19) & $1f
 				Local green:UInt = (color Shr 10) & $3f
 				Local blue:UInt = (color Shr 3) & $1f
 				Local rgb565:UInt = (red Shl 11) | (green Shl 5) | blue
+				If bufferFormat = DisplayPixelFormatRGB565BE Then rgb565 = (rgb565 Shr 8) | (rgb565 Shl 8)
 				pixels[offset] = Byte(rgb565)
 				pixels[offset + 1] = Byte(rgb565 Shr 8)
 			Case DisplayPixelFormatRGB888
@@ -428,9 +470,10 @@ Type TDisplayBuffer
 			Case DisplayPixelFormatMono1
 				offset = y * bufferStride + (x Shr 3)
 				Return (pixels[offset] & ($80 Shr (x & 7))) <> 0
-			Case DisplayPixelFormatRGB565
+			Case DisplayPixelFormatRGB565, DisplayPixelFormatRGB565BE
 				offset = y * bufferStride + x * 2
 				Local rgb565:UInt = UInt(pixels[offset]) | (UInt(pixels[offset + 1]) Shl 8)
+				If bufferFormat = DisplayPixelFormatRGB565BE Then rgb565 = (rgb565 Shr 8) | (rgb565 Shl 8)
 				Local red:UInt = (rgb565 Shr 11) & $1f
 				Local green:UInt = (rgb565 Shr 5) & $3f
 				Local blue:UInt = rgb565 & $1f
@@ -487,8 +530,8 @@ Type TDisplayBuffer
 				_DisplayFillMono1(pixels, bufferStride, bufferWidth, bufferHeight, ..
 					x0, y0, x1 - x0, y1 - y0, color)
 				Return
-			Case DisplayPixelFormatRGB565
-				_DisplayFillRGB565(pixels, bufferStride, bufferWidth, bufferHeight, ..
+			Case DisplayPixelFormatRGB565, DisplayPixelFormatRGB565BE
+				_DisplayFillRGB565(pixels, bufferStride, bufferWidth, bufferHeight, bufferFormat, ..
 					x0, y0, x1 - x0, y1 - y0, color)
 				Return
 			Case DisplayPixelFormatRGB888
@@ -621,6 +664,25 @@ Type TDisplayBuffer
 	End Method
 
 	Rem
+	bbdoc: Reserves a bounded geometry cache for repeated native arc draws on this raster.
+	param: Payload budget in bytes, rounded down to whole Ints. Zero disables caching.
+	about: Two slots hold center-relative vertices for the two most recently used
+	eligible arc shapes. Changing color, center or clipping reuses the geometry.
+	Shapes too large for a slot use ordinary arc rendering. Configure the backing
+	raster (the strip for partial rendering) before drawing. By default no cache
+	is allocated. Reconfiguring may allocate; drawing never grows the cache.
+	End Rem
+	Method SetArcCacheBudget(bytes:Int)
+		Local words:Int = Max(0, bytes / 4)
+		If arcGeometry And words = arcGeometry.Length Then Return
+		If words Then
+			arcGeometry = New Int[words]
+		Else
+			arcGeometry = Null
+		End If
+	End Method
+
+	Rem
 	bbdoc: Draws a clipped circular arc with a positive pixel width.
 	param: The centre x coordinate.
 	param: The centre y coordinate.
@@ -648,9 +710,16 @@ Type TDisplayBuffer
 		If clipY1 > bufferHeight Then clipY1 = bufferHeight
 		If clipX >= clipX1 Or clipY >= clipY1 Then Return
 		Local pixels:Byte Ptr = Pixels()
-		If pixels Then _DisplayDrawArc(pixels, bufferStride, bufferWidth, bufferHeight, ..
+		If Not pixels Then Return
+		Local cache:Int Ptr
+		Local words:Int
+		If arcGeometry Then
+			cache = Varptr arcGeometry[0]
+			words = arcGeometry.Length
+		End If
+		_DisplayDrawArc(pixels, bufferStride, bufferWidth, bufferHeight, ..
 			bufferFormat, centerX, centerY, radius, startDegrees, sweepDegrees, lineWidth, ..
-			clipX, clipY, clipX1 - clipX, clipY1 - clipY, color)
+			clipX, clipY, clipX1 - clipX, clipY1 - clipY, color, cache, words)
 	End Method
 
 	Rem
@@ -840,6 +909,68 @@ Type TDisplay Abstract
 	End Rem
 	Method PresentPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, ..
 	x:Int, y:Int, width:Int, height:Int) Abstract
+
+	Rem
+	bbdoc: Physical row alignment for region-local presentation.
+	about: Start on a multiple of this many rows. End on a multiple or at the
+	display bottom. Reconstruct the entire aligned region before submission.
+	End Rem
+	Method LocalRowAlignment:Int()
+		Return 1
+	End Method
+
+	Rem
+	bbdoc: Synchronously presents a region-sized raster at a physical display position.
+	param: Pointer to the first byte of the region raster, at local pixel (0, 0).
+	param: Bytes between adjacent region rows; may exceed the minimum stride.
+	param: A DisplayPixelFormat value describing the region raster.
+	param: Physical left edge of the destination rectangle.
+	param: Physical top edge of the destination rectangle.
+	param: Width of the source and destination rectangle.
+	param: Height of the source and destination rectangle.
+	returns: A positive value on success, or a DisplayError value on failure.
+	about: Unlike PresentPixels, the pointer is the region origin. The rectangle
+	must fit entirely within the physical display. Drivers advertise support with
+	DisplayCapabilityLocalPresent. Source memory can be reused on return.
+	End Rem
+	Method PresentLocalPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, ..
+			x:Int, y:Int, width:Int, height:Int)
+		Return DisplayErrorUnsupportedOperation
+	End Method
+
+	Rem
+	bbdoc: Starts sending the upper-left width by height pixels of a local buffer.
+	about: Single owner. Keep the buffer and any external storage alive and unchanged
+	until FinishLocalRegion returns. Only one transfer may be outstanding. A failed
+	begin leaves no new transfer outstanding. On failure the caller can redraw the region.
+	End Rem
+	Method BeginLocalRegion:Int(buffer:TDisplayBuffer, x:Int, y:Int, width:Int, height:Int)
+		Return DisplayErrorUnsupportedOperation
+	End Method
+
+	Rem
+	bbdoc: Waits for the outstanding submission and releases its source even on error.
+	End Rem
+	Method FinishLocalRegion:Int()
+		Return DisplayErrorUnsupportedOperation
+	End Method
+
+	Rem
+	bbdoc: Presents a region-sized buffer at a physical display position.
+	param: Buffer whose width and height are exactly the destination size.
+	param: Physical left edge of the destination rectangle.
+	param: Physical top edge of the destination rectangle.
+	returns: A positive value on success, or a DisplayError value on failure.
+	End Rem
+	Method PresentLocalRegion:Int(buffer:TDisplayBuffer, x:Int, y:Int)
+		If Not buffer Or Not buffer.Pixels() Then Return DisplayErrorInvalidArgument
+		Local width:Int = buffer.Width()
+		Local height:Int = buffer.Height()
+		If x < 0 Or y < 0 Or width <= 0 Or height <= 0 Or ..
+				width > Width() - x Or height > Height() - y Then Return DisplayErrorInvalidArgument
+		If Not HasCapability(DisplayCapabilityLocalPresent) Then Return DisplayErrorUnsupportedOperation
+		Return PresentLocalPixels(buffer.Pixels(), buffer.Stride(), buffer.Format(), x, y, width, height)
+	End Method
 
 	Rem
 	bbdoc: Presents a complete raster without requiring its contents to remain available for the next frame.

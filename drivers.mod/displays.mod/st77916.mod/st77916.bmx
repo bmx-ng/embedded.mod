@@ -14,6 +14,13 @@ Import Embedded.Drivers.Display.Panel
 Import Embedded.Hardware.QSPI
 Import Embedded.Hardware.GPIO
 Import Embedded.System.Time
+Import "native/rgb565_wire.c"
+
+Private
+Extern "C"
+	Function PackRGB565(dst:Byte Ptr, src:Byte Ptr, stride:Int, rowBytes:Int, rows:Int) = "bmx_st77916_pack_rgb565"
+End Extern
+Public
 
 Rem
 bbdoc: ST77916 panel-specific configuration.
@@ -49,9 +56,13 @@ Type TST77916Display Extends TDisplay
 	Field displayHeight:Int
 	Field columnOffset:Int
 	Field rowOffset:Int
+	Field queued:Int
 	Field initialized:Int
 	Field resetPin:UInt
+	Field windowParams:Byte[4]
 	Field transferBuffer:Byte[]
+	Field capacity:Int
+	Field direct:Int
 
 	Public
 	Rem
@@ -59,13 +70,17 @@ Type TST77916Display Extends TDisplay
 	param: Open QSPI bus.
 	param: Panel-specific settings.
 	param: Active-low hardware reset GPIO.
+	param: Opt in to direct RGB565BE transfers with no wire staging allocation.
+	Direct mode requires DMA-accessible, suitably aligned source addresses,
+	and managed strip storage for queued transfers.
 	returns: The display, or Null for invalid configuration.
 	End Rem
-	Function Create:TST77916Display(bus:TQSPIBus, config:TST77916Config, resetPin:UInt)
+	Function Create:TST77916Display(bus:TQSPIBus, config:TST77916Config, resetPin:UInt, direct:Int = False)
 		If Not bus Or Not config Or config.width <= 0 Or config.height <= 0 Or ..
 				config.width > 360 Or config.height > 360 Or config.columnOffset < 0 Or config.rowOffset < 0 Or ..
 				config.columnOffset > 360 - config.width Or config.rowOffset > 360 - config.height Or ..
 				Not GPIOIsValid(resetPin) Or Not GPIOIsOutputCapable(resetPin) Then Return Null
+		If direct And Not bus.SupportsDirectQuad() Then Return Null
 		Local display:TST77916Display = New TST77916Display
 		display.bus = bus
 		display.config = config
@@ -74,7 +89,11 @@ Type TST77916Display Extends TDisplay
 		display.columnOffset = config.columnOffset
 		display.rowOffset = config.rowOffset
 		display.resetPin = resetPin
-		display.transferBuffer = New Byte[4092]
+		Local capacity:Int = Min(bus.MaxTransferBytes(), config.width * config.height * 2)
+		If capacity < config.width * 2 Then Return Null
+		display.direct = direct
+		display.capacity = capacity
+		If Not direct Then display.transferBuffer = New Byte[capacity]
 		If Not display.SetOrientation(config.orientation) Then Return Null
 		Return display
 	End Function
@@ -88,6 +107,7 @@ Type TST77916Display Extends TDisplay
 	End Method
 
 	Method PreferredPixelFormat:Int() Override
+		If direct Then Return DisplayPixelFormatRGB565BE
 		Return DisplayPixelFormatRGB565
 	End Method
 
@@ -96,6 +116,7 @@ Type TST77916Display Extends TDisplay
 	returns: True when every command was transmitted.
 	End Rem
 	Method Initialize:Int()
+		If queued Then Return False
 		initialized = False
 		If Not GPIOInit(resetPin) Or Not GPIOSetOutput(resetPin) Then Return False
 		GPIOPut(resetPin, True)
@@ -156,28 +177,82 @@ Type TST77916Display Extends TDisplay
 	End Rem
 	Method PresentPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, x:Int, y:Int, width:Int, height:Int) Override
 		If Not initialized Or Not pixels Or stride < displayWidth * 2 Or width <= 0 Or height <= 0 Then Return DisplayErrorInvalidArgument
-		If format <> DisplayPixelFormatRGB565 Then Return DisplayErrorUnsupportedFormat
+		If format <> PreferredPixelFormat() Then Return DisplayErrorUnsupportedFormat
 		Local x0:Int = Max(0, x)
 		Local y0:Int = Max(0, y)
 		Local x1:Int = Min(displayWidth, x + width)
 		Local y1:Int = Min(displayHeight, y + height)
 		If x1 <= x0 Or y1 <= y0 Then Return DisplayErrorInvalidArgument
-		Local rowBytes:Int = (x1 - x0) * 2
-		Local rowsPerTransfer:Int = transferBuffer.length / rowBytes
-		For Local py:Int = y0 Until y1 Step rowsPerTransfer
-			Local rows:Int = Min(rowsPerTransfer, y1 - py)
-			Local index:Int
-			For Local row:Int = 0 Until rows
-				Local source:Byte Ptr = pixels + (py + row) * stride + x0 * 2
-				For Local offset:Int = 0 Until rowBytes Step 2
-					transferBuffer[index] = source[offset + 1]
-					transferBuffer[index + 1] = source[offset]
-					index :+ 2
-				Next
-			Next
-			If Not Window($2a, columnOffset + x0, columnOffset + x1 - 1) Or ..
-					Not Window($2b, rowOffset + py, rowOffset + py + rows - 1) Then Return DisplayErrorGeneric
-			If Not bus.Write($32, $2c00, Varptr transferBuffer[0], index, True) Then Return DisplayErrorGeneric
+		Return Transfer(pixels + y0 * stride + x0 * 2, stride, x0, y0, x1 - x0, y1 - y0, False)
+	End Method
+
+	Method Capabilities:Int() Override
+		Local flags:Int = DisplayCapabilityPartialPresent | DisplayCapabilityLocalPresent
+		If bus And bus.SupportsQueuedQuad() Then flags :| DisplayCapabilityQueuedLocalPresent
+		Return flags
+	End Method
+
+	Method PresentLocalPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, x:Int, y:Int, width:Int, height:Int) Override
+		If format <> PreferredPixelFormat() Then Return DisplayErrorUnsupportedFormat
+		Return Transfer(pixels, stride, x, y, width, height, False)
+	End Method
+
+	Method BeginLocalRegion:Int(buffer:TDisplayBuffer, x:Int, y:Int, width:Int, height:Int) Override
+		If Not bus Or Not bus.SupportsQueuedQuad() Then Return DisplayErrorUnsupportedOperation
+		If Not buffer Or width > buffer.Width() Or height > buffer.Height() Then Return DisplayErrorInvalidArgument
+		If buffer.Format() <> PreferredPixelFormat() Then Return DisplayErrorUnsupportedFormat
+		Local source:Byte[]
+		If direct Then
+			source = buffer.Bytes()
+			If Not source Or buffer.Pixels() <> Varptr source[0] Then Return DisplayErrorUnsupportedOperation
+		End If
+		Return Transfer(buffer.Pixels(), buffer.Stride(), x, y, width, height, True, source)
+	End Method
+
+	Method FinishLocalRegion:Int() Override
+		If Not queued Then Return DisplayErrorInvalidArgument
+		queued = False
+		If bus.FinishWrite() Then Return True
+		Return DisplayErrorGeneric
+	End Method
+
+	Private
+	Method Transfer:Int(pixels:Byte Ptr, stride:Int, x:Int, y:Int, width:Int, height:Int, queueLast:Int, source:Byte[] = Null)
+		If queued Or Not initialized Or Not pixels Or x < 0 Or y < 0 Or width <= 0 Or height <= 0 Or ..
+				width > displayWidth - x Or height > displayHeight - y Or stride < width * 2 Then Return DisplayErrorInvalidArgument
+		Local rowBytes:Int = width * 2
+		Local rowsPerTransfer:Int = capacity / rowBytes
+		If direct Then
+			If stride <> rowBytes Then
+				rowsPerTransfer = 1
+			Else If rowsPerTransfer < height And (stride & 3) And rowsPerTransfer > 1 Then
+				rowsPerTransfer :- rowsPerTransfer Mod 2
+			End If
+		End If
+		For Local py:Int = 0 Until height Step rowsPerTransfer
+			Local rows:Int = Min(rowsPerTransfer, height - py)
+			Local length:Int = rowBytes * rows
+			Local payload:Byte Ptr = pixels + Size_T(py) * stride
+			If Not direct Then
+				PackRGB565(Varptr transferBuffer[0], payload, stride, rowBytes, rows)
+				payload = Varptr transferBuffer[0]
+			End If
+			If Not Window($2a, columnOffset + x, columnOffset + x + width - 1) Or ..
+					Not Window($2b, rowOffset + y + py, rowOffset + y + py + rows - 1) Then Return DisplayErrorGeneric
+			If queueLast And py + rows = height Then
+				If direct Then
+					If Not bus.BeginQuadWriteRange($32, $2c00, source, py * stride, length) Then Return DisplayErrorGeneric
+				Else If Not bus.BeginQuadWrite($32, $2c00, transferBuffer, length) Then
+					Return DisplayErrorGeneric
+				End If
+				queued = True
+				Return True
+			End If
+			If direct Then
+				If Not bus.WriteDirectQuad($32, $2c00, payload, length) Then Return DisplayErrorGeneric
+			Else If Not bus.Write($32, $2c00, payload, length, True) Then
+				Return DisplayErrorGeneric
+			End If
 		Next
 		Return True
 	End Method
@@ -188,12 +263,11 @@ Type TST77916Display Extends TDisplay
 	End Method
 
 	Method Window:Int(command:Byte, first:Int, last:Int)
-		Local params:Byte[4]
-		params[0] = Byte(first Shr 8)
-		params[1] = Byte(first)
-		params[2] = Byte(last Shr 8)
-		params[3] = Byte(last)
-		Return bus.Write($02, (UInt(command) & $ff) Shl 8, Varptr params[0], 4, False)
+		windowParams[0] = Byte(first Shr 8)
+		windowParams[1] = Byte(first)
+		windowParams[2] = Byte(last Shr 8)
+		windowParams[3] = Byte(last)
+		Return bus.Write($02, (UInt(command) & $ff) Shl 8, Varptr windowParams[0], 4, False)
 	End Method
 End Type
 

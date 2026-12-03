@@ -296,6 +296,27 @@ Type TSSD1306Display Extends TDisplay
 			Return DisplayErrorInvalidArgument
 		End If
 
+		Return TransferPages(pixels, stride, x0, y0, x1, y1, 0, 0)
+	End Method
+
+	Method Capabilities:Int() Override
+		Return DisplayCapabilityPartialPresent | DisplayCapabilityLocalPresent
+	End Method
+
+	Method LocalRowAlignment:Int() Override
+		Return 8
+	End Method
+
+	Method PresentLocalPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, x:Int, y:Int, width:Int, height:Int) Override
+		If format <> DisplayPixelFormatMono1 Then Return DisplayErrorUnsupportedFormat
+		If Not initialized Or Not pixels Or x < 0 Or y < 0 Or width <= 0 Or height <= 0 Or ..
+				width > displayWidth - x Or height > displayHeight - y Or stride < (width + 7) / 8 Then Return DisplayErrorInvalidArgument
+		If (y & 7) Or ((height & 7) And y + height <> displayHeight) Then Return DisplayErrorInvalidArgument
+		Return TransferPages(pixels, stride, x, y, x + width, y + height, x, y)
+	End Method
+
+	Private
+	Method TransferPages:Int(pixels:Byte Ptr, stride:Int, x0:Int, y0:Int, x1:Int, y1:Int, sourceLeft:Int, sourceTop:Int)
 		Local firstPage:Int = y0 Shr 3
 		Local lastPage:Int = (y1 - 1) Shr 3
 		For Local page:Int = firstPage To lastPage
@@ -314,8 +335,8 @@ Type TSSD1306Display Extends TDisplay
 				For Local bit:Int = 0 Until 8
 					Local py:Int = page * 8 + bit
 					If py < displayHeight Then
-						Local source:Byte = pixels[py * stride + (px Shr 3)]
-						If source & ($80 Shr (px & 7)) Then
+						Local source:Byte = pixels[(py - sourceTop) * stride + ((px - sourceLeft) Shr 3)]
+						If source & ($80 Shr ((px - sourceLeft) & 7)) Then
 							packed :| Byte(1 Shl bit)
 						End If
 					End If

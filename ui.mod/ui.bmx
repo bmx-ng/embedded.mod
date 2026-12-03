@@ -1044,11 +1044,16 @@ honoring explicit requested dimensions.
 	bbdoc: Invalidates the visible, ancestor-clipped portion of this widget.
 	End Rem
 	Method _Invalidate()
-		If Not uiContext Or uiWidth <= 0 Or uiHeight <= 0 Then Return
-		Local x0:Int = uiX
-		Local y0:Int = uiY
-		Local x1:Int = uiX + uiWidth
-		Local y1:Int = uiY + uiHeight
+		_InvalidateArea(uiX, uiY, uiX + uiWidth, uiY + uiHeight)
+	End Method
+
+	' Screen-space damage, with exclusive right and bottom edges.
+	Method _InvalidateArea(x0:Int, y0:Int, x1:Int, y1:Int)
+		If Not uiContext Then Return
+		x0 = Max(x0, uiX)
+		y0 = Max(y0, uiY)
+		x1 = Min(x1, uiX + uiWidth)
+		y1 = Min(y1, uiY + uiHeight)
 		Local parent:TUIContainer = uiParent
 		While parent
 			If parent.ClipsChildren() Then
@@ -4729,7 +4734,12 @@ Type TUIRangeWidget Extends TUIWidget
 		If value < minimumValue Then value = minimumValue
 		If value > maximumValue Then value = maximumValue
 		If currentValue = value Then Return
+		Local previous:Int = currentValue
 		currentValue = value
+		_InvalidateValue(previous)
+	End Method
+
+	Method _InvalidateValue(previous:Int)
 		_Invalidate()
 	End Method
 
@@ -4747,8 +4757,12 @@ Type TUIRangeWidget Extends TUIWidget
 	returns: Scaled position, or zero for a collapsed range.
 	End Rem
 	Method Fraction:Int(scale:Int)
+		Return _FractionAt(currentValue, scale)
+	End Method
+
+	Method _FractionAt:Int(value:Int, scale:Int)
 		If maximumValue <= minimumValue Then Return 0
-		Return Int(Long(currentValue - minimumValue) * scale / Long(maximumValue - minimumValue))
+		Return Int((Long(value) - minimumValue) * scale / (Long(maximumValue) - minimumValue))
 	End Method
 End Type
 
@@ -5324,6 +5338,25 @@ Type TUIProgressBar Extends TUIRangeWidget Final
 		If requestedHeight >= 0 Then height = requestedHeight
 	End Method
 
+	Method _InvalidateValue(previous:Int) Override
+		If Not Context() Then Return
+		Local style:TUIStyle = uiStyle
+		If Not style Then style = DefaultStyle()
+		Local w:Int = Width() - style.paddingLeft - style.paddingRight
+		Local h:Int = Height() - style.paddingTop - style.paddingBottom
+		If w <= 0 Or h <= 0 Then Return
+		Local oldWidth:Int = _FractionAt(previous, w)
+		Local newWidth:Int = Fraction(w)
+		Local shorter:Int = Min(oldWidth, newWidth)
+		Local radius:Int = Max(0, Min(style.cornerRadius, h / 2))
+		' At narrow widths the renderer clamps both rounded ends.
+		Local left:Int
+		If shorter >= radius * 2 Then left = shorter - radius
+		Local x:Int = X() + style.paddingLeft
+		Local y:Int = Y() + style.paddingTop
+		If oldWidth <> newWidth Then _InvalidateArea(x + left, y, x + Max(oldWidth, newWidth), y + h)
+	End Method
+
 	Method Draw(graphics:TEmbedded2DContext) Override
 		Local style:TUIStyle = DefaultStyle()
 		If uiStyle Then style = uiStyle
@@ -5472,6 +5505,8 @@ Type TUIArcGauge Extends TUIRangeWidget Final
 	Field arcWidth:Int = 6
 	Field tickCount:Int = 10
 	Field faceImage:TEmbeddedImage
+	Field boundsFont:TBitmapFont
+	Field valueTop:Int, valueBottom:Int
 
 	Public
 	Rem
@@ -5493,6 +5528,7 @@ Type TUIArcGauge Extends TUIRangeWidget Final
 		If Not text Then text = ""
 		If unitText = text Then Return
 		unitText = text
+		boundsFont = Null
 		_Invalidate()
 	End Method
 
@@ -5550,19 +5586,51 @@ Type TUIArcGauge Extends TUIRangeWidget Final
 		If requestedHeight >= 0 Then height = requestedHeight
 	End Method
 
+	Method _ArcBounds(style:TUIStyle, radius:Int Var, centerX:Int Var, centerY:Int Var)
+		Local textReserve:Int
+		If style.font And labelText.Length Then textReserve = style.font.LineHeight() * style.fontScale
+		Local diameter:Int = Min(Width() - style.paddingLeft - style.paddingRight, ..
+			Height() - style.paddingTop - style.paddingBottom - textReserve)
+		radius = Max(diameter / 2 - arcWidth - 2, 4)
+		centerX = X() + Width() / 2
+		centerY = Y() + style.paddingTop + diameter / 2
+	End Method
+
+	Method _InvalidateValue(previous:Int) Override
+		If Not Context() Then Return
+		Local style:TUIStyle = uiStyle
+		If Not style Then style = DefaultStyle()
+		Local radius:Int, cx:Int, cy:Int
+		_ArcBounds(style, radius, cx, cy)
+		' Segment endpoints depend on the sweep. Replay the whole arc band;
+		' include its static ticks to keep their original line clipping.
+		Local extent:Int = radius
+		If tickCount > 0 Then extent :+ arcWidth + 2
+		Local y0:Int = cy - extent, y1:Int = cy + extent + 1
+		If showValue And style.font Then
+			If boundsFont <> style.font Then
+				Local unitTop:Int, unitBottom:Int
+				style.font.TextRowBounds("-0123456789", valueTop, valueBottom)
+				style.font.TextRowBounds(unitText, unitTop, unitBottom)
+				valueTop = Min(valueTop, unitTop)
+				valueBottom = Max(valueBottom, unitBottom)
+				boundsFont = style.font
+			End If
+			Local textY:Int = cy - style.font.LineHeight() * style.fontScale / 2
+			y0 = Min(y0, textY + valueTop * style.fontScale)
+			y1 = Max(y1, textY + valueBottom * style.fontScale)
+		End If
+		_InvalidateArea(X(), y0, X() + Width(), y1)
+	End Method
+
 	Method Draw(graphics:TEmbedded2DContext) Override
 		Local style:TUIStyle = DefaultStyle()
 		If uiStyle Then style = uiStyle
 		Local activeStyle:TUIStyle = style
 		If Context() And Context().Theme() Then activeStyle = Context().Theme().progressFill
 		If faceImage Then _UIDrawImageRect(graphics, faceImage, X(), Y(), Width(), Height())
-		Local textReserve:Int
-		If style.font And labelText.Length Then textReserve = style.font.LineHeight() * style.fontScale
-		Local diameter:Int = Min(Width() - style.paddingLeft - style.paddingRight, ..
-			Height() - style.paddingTop - style.paddingBottom - textReserve)
-		Local radius:Int = Max(diameter / 2 - arcWidth - 2, 4)
-		Local centerX:Int = X() + Width() / 2
-		Local centerY:Int = Y() + style.paddingTop + diameter / 2
+		Local radius:Int, centerX:Int, centerY:Int
+		_ArcBounds(style, radius, centerX, centerY)
 		graphics.SetColorValue(style.background)
 		_UIDrawArc(graphics, centerX, centerY, radius, UIGaugeStartDegrees, UIGaugeSweepDegrees, arcWidth)
 		Local valueSweep:Int = Fraction(UIGaugeSweepDegrees)
@@ -5612,6 +5680,7 @@ Type TUISparkline Extends TUIWidget Final
 	Field pointY:Int[] = New Int[0]
 	Field sampleStart:Int
 	Field sampleCount:Int
+	Field sampleMin:Int, sampleMax:Int
 	Field minimumValue:Int
 	Field maximumValue:Int = 100
 	Field autoRange:Int = True
@@ -5663,16 +5732,44 @@ Type TUISparkline Extends TUIWidget Final
 	End Rem
 	Method AddValue(value:Int)
 		If samples.Length < 2 Then SetCapacity(32)
-		Local index:Int
+		Local low:Int = value, high:Int = value
+		If sampleCount Then
+			low = Min(sampleMin, value)
+			high = Max(sampleMax, value)
+		End If
+		Local index:Int, rescan:Int
 		If sampleCount < samples.Length Then
 			index = (sampleStart + sampleCount) Mod samples.Length
 			sampleCount :+ 1
 		Else
 			index = sampleStart
+			rescan = (samples[index] = low And value > low) Or (samples[index] = high And value < high)
 			sampleStart = (sampleStart + 1) Mod samples.Length
 		End If
 		samples[index] = value
-		_Invalidate()
+		sampleMin = low
+		sampleMax = high
+		If rescan Then
+			sampleMin = value
+			sampleMax = value
+			For Local v:Int = EachIn samples
+				sampleMin = Min(sampleMin, v)
+				sampleMax = Max(sampleMax, v)
+			Next
+		End If
+		' Appending rescales all x positions. In fixed-range mode all old and
+		' new segments still lie between their extreme endpoint rows.
+		If autoRange Or low < minimumValue Or high > maximumValue Or maximumValue <= minimumValue Or ..
+				Long(maximumValue) - minimumValue > $7fffffff Then
+			_Invalidate()
+		Else If Context() Then
+			Local style:TUIStyle = uiStyle
+			If Not style Then style = DefaultStyle()
+			Local left:Int, top:Int, graphWidth:Int, graphHeight:Int
+			_PlotBounds(style, left, top, graphWidth, graphHeight)
+			_InvalidateArea(left, _PlotY(high, minimumValue, maximumValue, top, graphHeight), ..
+				left + graphWidth + 1, _PlotY(low, minimumValue, maximumValue, top, graphHeight) + 1)
+		End If
 	End Method
 
 	Rem
@@ -5729,6 +5826,17 @@ Type TUISparkline Extends TUIWidget Final
 		If requestedHeight >= 0 Then height = requestedHeight
 	End Method
 
+	Method _PlotBounds(style:TUIStyle, left:Int Var, top:Int Var, graphWidth:Int Var, graphHeight:Int Var)
+		left = X() + Max(style.paddingLeft, 2)
+		top = Y() + Max(style.paddingTop, 2)
+		graphWidth = Max(Width() - Max(style.paddingLeft, 2) - Max(style.paddingRight, 2) - 1, 1)
+		graphHeight = Max(Height() - Max(style.paddingTop, 2) - Max(style.paddingBottom, 2) - 1, 1)
+	End Method
+
+	Method _PlotY:Int(value:Int, minimum:Int, maximum:Int, top:Int, graphHeight:Int)
+		Return top + graphHeight - Int((Long(value) - minimum) * graphHeight / (Long(maximum) - minimum))
+	End Method
+
 	Method Draw(graphics:TEmbedded2DContext) Override
 		Local style:TUIStyle = DefaultStyle()
 		If uiStyle Then style = uiStyle
@@ -5744,23 +5852,15 @@ Type TUISparkline Extends TUIWidget Final
 		Local minimum:Int = minimumValue
 		Local maximum:Int = maximumValue
 		If autoRange Then
-			minimum = ValueAt(0)
-			maximum = minimum
-			For Local index:Int = 1 Until sampleCount
-				Local value:Int = ValueAt(index)
-				If value < minimum Then minimum = value
-				If value > maximum Then maximum = value
-			Next
+			minimum = sampleMin
+			maximum = sampleMax
 			If maximum <= minimum Then maximum = minimum + 1
 		End If
-		Local left:Int = X() + Max(style.paddingLeft, 2)
-		Local top:Int = Y() + Max(style.paddingTop, 2)
-		Local graphWidth:Int = Max(Width() - Max(style.paddingLeft, 2) - Max(style.paddingRight, 2) - 1, 1)
-		Local graphHeight:Int = Max(Height() - Max(style.paddingTop, 2) - Max(style.paddingBottom, 2) - 1, 1)
+		Local left:Int, top:Int, graphWidth:Int, graphHeight:Int
+		_PlotBounds(style, left, top, graphWidth, graphHeight)
 		For Local index:Int = 0 Until sampleCount
 			pointX[index] = left + Int(Long(index) * graphWidth / Long(Max(sampleCount - 1, 1)))
-			pointY[index] = top + graphHeight - ..
-				Int(Long(ValueAt(index) - minimum) * graphHeight / Long(maximum - minimum))
+			pointY[index] = _PlotY(ValueAt(index), minimum, maximum, top, graphHeight)
 		Next
 		graphics.SetColorValue(activeStyle.background)
 		If sampleCount > 1 Then
@@ -6397,6 +6497,9 @@ Type TUIContext
 	bbdoc: Number of retained dirty rectangles.
 	End Rem
 	Field invalidCount:Int
+	Private
+	Field mergePixelBudget:Int = -1
+	Public
 	Rem
 	bbdoc: Left edges of retained dirty rectangles.
 	End Rem
@@ -6476,18 +6579,24 @@ Type TUIContext
 			theme:TUITheme = Null)
 		If Not frame Then Return Null
 		Local result:TUIContext = New TUIContext
-		result.display = display
-		result.frame = frame
-		result.graphics = TEmbedded2DContext.Create(frame, display)
-		result.graphics.SetDirtyTracking(True)
-		If theme Then result.themeValue = theme Else result.themeValue = TUITheme.Dark()
-		result.rootWidget = New TUIColumn
-		result.rootWidget._Attach(result, Null)
-		result.rootWidget.uiStyle = result.themeValue.screen
-		result.rootWidget.drawBackground = True
-		result.InvalidateAll()
+		result.Initialize(TEmbedded2DContext.Create(frame, display), display, theme)
 		Return result
 	End Function
+
+	Method Initialize(context:TEmbedded2DContext, output:TDisplay, theme:TUITheme)
+		display = output
+		graphics = context
+		frame = context.RenderTarget()
+		graphics.SetDirtyTracking(True)
+		If theme Then themeValue = theme Else themeValue = TUITheme.Dark()
+		rootWidget = New TUIColumn
+		rootWidget._Attach(Self, Null)
+		rootWidget.uiStyle = themeValue.screen
+		rootWidget.drawBackground = True
+		InvalidateAll()
+	End Method
+
+	Public
 
 	Rem
 	bbdoc: Creates a display-only UI context over an existing framebuffer.
@@ -6814,15 +6923,15 @@ overlay and the previous focused widget is retained for dismissal.
 		widget._Attach(Self, Null)
 		Local preferredWidth:Int
 		Local preferredHeight:Int
-		widget.PreferredSize(frame.Width(), frame.Height(), preferredWidth, preferredHeight)
+		widget.PreferredSize(graphics.ScreenWidth(), graphics.ScreenHeight(), preferredWidth, preferredHeight)
 		If width < 0 Then width = preferredWidth
 		If height < 0 Then height = preferredHeight
 		If width < 1 Then width = 1
 		If height < 1 Then height = 1
-		If width > frame.Width() Then width = frame.Width()
-		If height > frame.Height() Then height = frame.Height()
-		If x + width > frame.Width() Then x = frame.Width() - width
-		If y + height > frame.Height() Then y = frame.Height() - height
+		If width > graphics.ScreenWidth() Then width = graphics.ScreenWidth()
+		If height > graphics.ScreenHeight() Then height = graphics.ScreenHeight()
+		If x + width > graphics.ScreenWidth() Then x = graphics.ScreenWidth() - width
+		If y + height > graphics.ScreenHeight() Then y = graphics.ScreenHeight() - height
 		If x < 0 Then x = 0
 		If y < 0 Then y = 0
 		overlayPreviousFocus = focusedWidget
@@ -7024,8 +7133,18 @@ EVENT_UIFOCUSCHANGED is emitted with the previous widget in `extra`.
 		invalidCount = 1
 		invalidX0[0] = 0
 		invalidY0[0] = 0
-		invalidX1[0] = frame.Width()
-		invalidY1[0] = frame.Height()
+		invalidX1[0] = graphics.ScreenWidth()
+		invalidY1[0] = graphics.ScreenHeight()
+	End Method
+
+	Rem
+	bbdoc: Sets the estimated cost of starting a display region in equivalent pixels.
+	about: Nonnegative values merge when the enclosing rectangle costs no more than
+	two submissions. A negative budget restores adjacency-based merging. Tune with
+	the display clock, controller window cost and scene redraw cost.
+	End Rem
+	Method SetRegionSetupCost(pixels:Int)
+		mergePixelBudget = pixels
 	End Method
 
 	Rem
@@ -7043,13 +7162,23 @@ single full-frame invalidation.
 		Local y1:Int = y + height
 		If x < 0 Then x = 0
 		If y < 0 Then y = 0
-		If x1 > frame.Width() Then x1 = frame.Width()
-		If y1 > frame.Height() Then y1 = frame.Height()
+		If x1 > graphics.ScreenWidth() Then x1 = graphics.ScreenWidth()
+		If y1 > graphics.ScreenHeight() Then y1 = graphics.ScreenHeight()
 		If x >= x1 Or y >= y1 Then Return
 		Local index:Int
 		While index < invalidCount
-			If x <= invalidX1[index] And x1 >= invalidX0[index] And ..
-					y <= invalidY1[index] And y1 >= invalidY0[index] Then
+			Local merge:Int
+			If mergePixelBudget < 0 Then
+				merge = x <= invalidX1[index] And x1 >= invalidX0[index] And ..
+					y <= invalidY1[index] And y1 >= invalidY0[index]
+			Else
+				Local boxWidth:Int = Max(x1, invalidX1[index]) - Min(x, invalidX0[index])
+				Local boxHeight:Int = Max(y1, invalidY1[index]) - Min(y, invalidY0[index])
+				Local separate:Long = Long(x1 - x) * (y1 - y) + ..
+					Long(invalidX1[index] - invalidX0[index]) * (invalidY1[index] - invalidY0[index])
+				merge = Long(boxWidth) * boxHeight <= separate + mergePixelBudget
+			End If
+			If merge Then
 				If invalidX0[index] < x Then x = invalidX0[index]
 				If invalidY0[index] < y Then y = invalidY0[index]
 				If invalidX1[index] > x1 Then x1 = invalidX1[index]
@@ -7108,11 +7237,7 @@ Present for the normal render-and-submit path.
 			Local height:Int = invalidY1[index] - y
 			graphics.PushState()
 			graphics.SetViewport(x, y, width, height)
-			_DrawWidget(rootWidget, x, y, width, height)
-			If overlayWidget Then _DrawWidget(overlayWidget, x, y, width, height)
-			For Local toast:TUIToast = EachIn visibleToasts
-				_DrawWidget(toast, x, y, width, height)
-			Next
+			DrawScene(graphics, x, y, width, height)
 			graphics.PopState()
 		Next
 		graphics.SetDirtyTracking(True)
@@ -7122,6 +7247,14 @@ Present for the normal render-and-submit path.
 		Next
 		invalidCount = 0
 		Return True
+	End Method
+
+	Method DrawScene(context:TEmbedded2DContext, x:Int, y:Int, width:Int, height:Int)
+		_DrawWidget(rootWidget, x, y, width, height)
+		If overlayWidget Then _DrawWidget(overlayWidget, x, y, width, height)
+		For Local toast:TUIToast = EachIn visibleToasts
+			_DrawWidget(toast, x, y, width, height)
+		Next
 	End Method
 
 	Rem
@@ -7146,6 +7279,10 @@ Graphics2D dirty-region presentation when a display is attached.
 			If layoutPending Then Layout()
 			If restore And _CanFocus(restore) Then SetFocus(restore) Else ClearFocus()
 		End If
+		Return SubmitDamage()
+	End Method
+
+	Method SubmitDamage:Int()
 		Render()
 		If display And graphics.DirtyRegionCount() > 0 Then Return graphics.PresentDirty(display)
 		Return True
@@ -7208,16 +7345,16 @@ Graphics2D dirty-region presentation when a display is attached.
 pixels. Stacks grow inward from their configured edge or around the center.
 	End Rem
 	Method _LayoutToasts()
-		Local maximumWidth:Int = Min(Max(frame.Width() - toastMargin * 2, 1), 420)
+		Local maximumWidth:Int = Min(Max(graphics.ScreenWidth() - toastMargin * 2, 1), 420)
 		For Local toast:TUIToast = EachIn visibleToasts
 			InvalidateRect(toast.X(), toast.Y(), toast.Width(), toast.Height())
 			Local width:Int
 			Local height:Int
-			toast.PreferredSize(maximumWidth, frame.Height() - toastMargin * 2, width, height)
+			toast.PreferredSize(maximumWidth, graphics.ScreenHeight() - toastMargin * 2, width, height)
 			If width > maximumWidth Then width = maximumWidth
 			If width < 1 Then width = 1
-			toast.PreferredSize(width, frame.Height() - toastMargin * 2, width, height)
-			If height > frame.Height() - toastMargin * 2 Then height = frame.Height() - toastMargin * 2
+			toast.PreferredSize(width, graphics.ScreenHeight() - toastMargin * 2, width, height)
+			If height > graphics.ScreenHeight() - toastMargin * 2 Then height = graphics.ScreenHeight() - toastMargin * 2
 			If height < 1 Then height = 1
 			toast._SetBounds(0, 0, width, height)
 		Next
@@ -7230,9 +7367,9 @@ pixels. Stacks grow inward from their configured edge or around the center.
 				Case 0
 					x = toastMargin
 				Case 1
-					x = (frame.Width() - toast.Width()) / 2
+					x = (graphics.ScreenWidth() - toast.Width()) / 2
 				Case 2
-					x = frame.Width() - toastMargin - toast.Width()
+					x = graphics.ScreenWidth() - toastMargin - toast.Width()
 			End Select
 			Local stackHeight:Int = toast.Height()
 			For Local later:Int = index + 1 Until visibleToasts.Length
@@ -7249,9 +7386,9 @@ pixels. Stacks grow inward from their configured edge or around the center.
 						If visibleToasts[earlier].Placement() = placement Then ..
 							totalHeight :+ toastGap + visibleToasts[earlier].Height()
 					Next
-					y = (frame.Height() - totalHeight) / 2 + stackHeight - toast.Height()
+					y = (graphics.ScreenHeight() - totalHeight) / 2 + stackHeight - toast.Height()
 				Case 2
-					y = frame.Height() - toastMargin - stackHeight
+					y = graphics.ScreenHeight() - toastMargin - stackHeight
 			End Select
 			toast._SetBounds(x, y, toast.Width(), toast.Height())
 			toast._LayoutChildren()
@@ -7539,5 +7676,4 @@ inside the active overlay when one is present.
 			widget.Y() < y + height And widget.Y() + widget.Height() > y
 	End Method
 End Type
-
 ?

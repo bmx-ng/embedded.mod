@@ -246,12 +246,31 @@ Type TILI9341Display Extends TDisplay
 		If x1 > 240 Then x1 = 240
 		If y1 > 320 Then y1 = 320
 		If x0 >= x1 Or y0 >= y1 Then Return DisplayErrorInvalidArgument
-		If Not BeginMemoryWrite(x0, y0, x1 - x0, y1 - y0) Then Return DisplayErrorGeneric
+		Return TransferRegion(pixels, stride, x0, y0, x1 - x0, y1 - y0, x0, y0)
+	End Method
+
+	Method Capabilities:Int() Override
+		Return DisplayCapabilityPartialPresent | DisplayCapabilityLocalPresent
+	End Method
+
+	Method PresentLocalPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, ..
+			x:Int, y:Int, width:Int, height:Int) Override
+		If Not initialized Or Not pixels Or x < 0 Or y < 0 Or width <= 0 Or height <= 0 Or ..
+				width > 240 - x Or height > 320 - y Or stride < DisplayMinimumStride(width, format) Then ..
+			Return DisplayErrorInvalidArgument
+		If format <> DisplayPixelFormatRGB565 Then Return DisplayErrorUnsupportedFormat
+		Return TransferRegion(pixels, stride, x, y, width, height, 0, 0)
+	End Method
+
+	Private
+	Method TransferRegion:Int(pixels:Byte Ptr, stride:Int, x:Int, y:Int, width:Int, height:Int, ..
+			sourceX:Int, sourceY:Int)
+		If Not BeginMemoryWrite(x, y, width, height) Then Return DisplayErrorGeneric
 
 		Local outputCount:Int
-		For Local py:Int = y0 Until y1
-			Local source:Byte Ptr = pixels + py * stride + x0 * 2
-			For Local px:Int = x0 Until x1
+		For Local row:Int = 0 Until height
+			Local source:Byte Ptr = pixels + (sourceY + row) * stride + sourceX * 2
+			For Local column:Int = 0 Until width
 				transferBuffer[outputCount] = source[1]
 				transferBuffer[outputCount + 1] = source[0]
 				outputCount :+ 2
@@ -273,7 +292,6 @@ Type TILI9341Display Extends TDisplay
 		Return True
 	End Method
 
-	Private
 	Method SendCommand:Int(command:Byte, argumentCount:Int)
 		If argumentCount < 0 Or argumentCount > commandBuffer.length Then Return False
 		GPIOPut(chipSelectPin, False)

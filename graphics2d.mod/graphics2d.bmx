@@ -375,6 +375,8 @@ Type TEmbedded2DContext Final
 	Field savedStates:TEmbedded2DSavedState[EmbeddedGraphicsStateMaximum]
 	Field stateDepth:Int
 	Field viewDepth:Int
+	Field presentWidths:Int[]
+	Field presentHeights:Int[]
 	Field dirtyTracking:Int
 	Field dirtyValid:Int
 	Field dirtyX0:Int
@@ -739,6 +741,10 @@ Type TEmbedded2DContext Final
 	framebuffer bounds so the result can be passed directly to PresentRegion.
 	End Rem
 	Method SetDirtyTracking(enabled:Int = True)
+		If enabled And Not presentWidths Then
+			presentWidths = New Int[EmbeddedGraphicsDirtyMaximum]
+			presentHeights = New Int[EmbeddedGraphicsDirtyMaximum]
+		End If
 		dirtyTracking = enabled <> 0
 		ResetDirty()
 	End Method
@@ -1728,14 +1734,12 @@ Type TEmbedded2DContext Final
 		If Not display Then Return DisplayErrorInvalidArgument
 		If Not dirtyTracking Then Return Present(display)
 		If Not dirtyValid Then Return True
-		Local widths:Int[EmbeddedGraphicsDirtyMaximum]
-		Local heights:Int[EmbeddedGraphicsDirtyMaximum]
 		For Local index:Int = 0 Until dirtyCount
-			widths[index] = dirtyRegionX1[index] - dirtyRegionX0[index]
-			heights[index] = dirtyRegionY1[index] - dirtyRegionY0[index]
+			presentWidths[index] = dirtyRegionX1[index] - dirtyRegionX0[index]
+			presentHeights[index] = dirtyRegionY1[index] - dirtyRegionY0[index]
 		Next
 		Local result:Int = display.PresentRegions(target, Varptr dirtyRegionX0[0], ..
-			Varptr dirtyRegionY0[0], Varptr widths[0], Varptr heights[0], dirtyCount)
+			Varptr dirtyRegionY0[0], Varptr presentWidths[0], Varptr presentHeights[0], dirtyCount)
 		If result > 0 Then ResetDirty()
 		Return result
 	End Method
@@ -1890,6 +1894,7 @@ Type TEmbedded2DContext Final
 			transformXX, transformXY, transformYX, transformYY, transformTX, transformTY)
 	End Method
 
+	Public
 	Method ScreenToPhysical(screenX:Int, screenY:Int, physicalX:Int Var, physicalY:Int Var)
 		If Not target Then
 			physicalX = screenX
@@ -1934,6 +1939,7 @@ Type TEmbedded2DContext Final
 		End Select
 	End Method
 
+	Private
 	Method ResetRootTransform()
 		transformXX = 1
 		transformXY = 0

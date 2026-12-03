@@ -1,0 +1,15 @@
+BANDS,verified
+PATTERN,pixels=129600,errors=0
+STRIP,frames=12,divisor=10,buffers=1,draw_bytes=25920,payload_bytes=3110400,total_us=1975534,scene_us=101577,submit_us=1782825,wait_us=0,submissions=120,arena_allocations=0,arena_run_high_water=130496
+GRAM,buffers=1,workload=0,hash=1378291903
+UI,frames=12,dirty=0,divisor=10,total_us=1990601,buffers=1,wait_us=0,submit_us=1785612,payload_bytes=3110400,submissions=120,arena_allocations=0
+GRAM,buffers=1,workload=1,hash=1688846005
+UI,frames=12,dirty=1,divisor=10,total_us=47972,buffers=1,wait_us=0,submit_us=10360,payload_bytes=11456,submissions=12,arena_allocations=0
+GRAM,buffers=1,workload=2,hash=1688846005
+STRIP,frames=12,divisor=10,buffers=2,draw_bytes=51840,payload_bytes=3110400,total_us=1972237,scene_us=104488,submit_us=1764768,wait_us=13378,submissions=120,arena_allocations=0,arena_run_high_water=130496
+GRAM,buffers=2,workload=0,hash=1378291903
+UI,frames=12,dirty=0,divisor=10,total_us=1976477,buffers=2,wait_us=13639,submit_us=1768802,payload_bytes=3110400,submissions=120,arena_allocations=0
+GRAM,buffers=2,workload=1,hash=1688846005
+UI,frames=12,dirty=1,divisor=10,total_us=49690,buffers=2,wait_us=4643,submit_us=7506,payload_bytes=11456,submissions=12,arena_allocations=0
+GRAM,buffers=2,workload=2,hash=1688846005
+PICO,done

@@ -213,3 +213,712 @@ dedicated outline and fill cases so corner and centre costs remain visible.
 The initial S31 reference records 96 RGB565 outlines in 2,848 us and 48 fills
 in 2,265 us; their Mono1 equivalents take 236 us and 143 us respectively at
 the format-adjusted iteration counts.
+
+### ST77916 strip comparison
+
+Build `partial_st77916_pico.bmx` for Pico 2 W with the HD18004C18 panel and
+the QSPI wiring used in the ST77916 bring-up example. Each row reports twelve
+identical scene updates, first with a full raster, then with single and dual
+buffers at half, quarter, tenth and twentieth screen sizes. The draw-byte count
+excludes the shared 4,092-byte driver staging array. Payload bytes exclude
+window commands. Scene time covers callback execution. Total time includes
+all final waits, so subtracting scene time does not measure bus occupancy.
+Arena allocations are sampled before formatting the output.
+The submit timer covers synchronous writes and queue submission, including
+wire conversion. The wait timer covers explicit queued completion calls.
+Arena high water is cumulative since boot across all configurations.
+
+### Baguette S3 and ST77916
+
+Use `partial_st77916_baguette_s3.bmx` with the Baguette QSPI diagnostic
+wiring at 4 MHz. The Graphics2D workload matches the Pico strip comparison.
+The retained UI first paints its label and progress bar, then times twelve
+bar updates from 8 to 96. It runs twice per size, once with the full screen
+invalidated and once with just widget damage. Initial setup and the first UI
+paint are outside the timer. Rows report cumulative times in microseconds
+and submitted RGB565 payload bytes. This size sweep uses synchronous writes.
+
+Build the strip sweep with a 132 KiB managed heap. It reserves 129,600 bytes
+of static SRAM for pixels and presents 180-, 90-, 36- and 18-row views of
+that storage in one boot. The bytes reported per configuration are its usable
+draw-buffer size. The reserved pixel memory stays constant for that sweep.
+For the 360-row full-raster baseline build `full_st77916_baguette_s3.bmx`
+with a 40 KiB managed heap. It reserves a separate 259,200-byte static
+framebuffer and exercises the original full-raster APIs.
+
+On the Baguette S3, mean elapsed time per update over twelve frames was as
+follows. One full-buffer run and one strip sweep were recorded.
+[Raw device measurements](results/baguette_s3_st77916_2026-11-29.log).
+
+| Buffer rows | Usable draw bytes | Graphics2D redraw (ms) | Full UI redraw (ms) | Progress bar damage (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 360 | 259,200 | 222.9 | 223.7 | 15.3 |
+| 180 | 129,600 | 224.9 | 226.0 | 16.0 |
+| 90 | 64,800 | 225.7 | 226.6 | 15.9 |
+| 36 | 25,920 | 229.0 | 230.4 | 15.8 |
+| 18 | 12,960 | 232.6 | 234.3 | 16.9 |
+
+The 36-row buffer used 10% of the full raster's draw storage. A complete UI
+redraw took about 3% longer. Updating only the bar sent 16,128 bytes per
+frame (6.2% of a full screen) for every size. The 36-row renderer submitted
+the bar in one transfer region and the 18-row renderer needed two. All timed
+loops recorded zero managed arena allocations. The timing includes synchronous
+presentation and wire conversion. Input latency and peak total device RAM were
+outside the scope of this run.
+
+### Baguette S3 queued DMA at 36 rows
+
+Build `async_st77916_baguette_s3.bmx` for `baguette_s3` with `-heap 204k`.
+It runs the same twelve Graphics2D scene updates, full UI redraws and
+progress-bar-only updates above. All four configurations run in one boot at
+4 MHz with managed internal SRAM strips. A single strip uses polling DMA.
+Two strips use interrupt-driven DMA and wait for the final transfer before
+returning from each presentation. No rendering thread is needed.
+
+| Draw buffers | Wire staging bytes | Draw + staging bytes | Graphics2D (ms/frame) | Full UI (ms/frame) | Progress bar (ms/frame) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 4,092 | 30,012 | 228.74 | 229.68 | 15.75 |
+| 2 | 4,092 | 55,932 | 228.61 | 228.72 | 15.96 |
+| 1 | 25,920 | 51,840 | 218.98 | 220.10 | 15.40 |
+| 2 | 25,920 | 77,760 | 212.77 | 214.86 | 15.53 |
+
+The default 4,092-byte wire buffer fits five complete 360-pixel rows. For
+36 rows the driver sends seven five-row chunks synchronously and can overlap
+only the last row with rendering. Passing 25,920 as the last argument to
+`QSPIOpen()` lets the ST77916 driver stage and submit the entire strip at
+once. A draw buffer holds native RGB565, and the separate staging buffer
+holds pixels in wire byte order. The byte totals above cover these buffers
+only. Driver state, DMA descriptors, arena overhead and UI objects are extra.
+
+With full-strip staging, queuing saved about 6 ms per Graphics2D redraw and
+5 ms per full UI redraw over polling with the same staging size. Each bar
+update fits in one strip and drains before returning, leaving no next strip
+to render while it transfers. All timed loops recorded zero managed arena
+allocations. Native allocation counts and input latency were unmeasured.
+
+After each workload, the board sampled 1,360 panel pixels, including both
+sides of strip boundaries. Hashes matched the synchronous baseline for all
+four configurations. Each case also checked a known red pixel written with
+queued DMA, conflicting operations during a pending write, single completion,
+and close with a transfer pending. Readback, collection between workloads
+and queue checks were outside the timings.
+[Raw board results](results/baguette_s3_st77916_dma_2026-11-29.log).
+
+### Baguette S3 clock sweep
+
+The [clock sweep results](results/baguette_s3_st77916_clock_2026-11-29.md)
+compare one and two 36-row draw buffers at eleven requested QSPI clocks with
+both wire staging sizes. Each workload has two panel readbacks. A separate
+RGB565 pattern test checks every pixel and distinguishes fast-write integrity
+from same-speed readback on this wiring.
+
+### Baguette S3 with independent read and write clocks
+
+Pass the optional read frequency after the maximum transfer size in
+`QSPIOpen()`. Omitting it or passing zero uses the write frequency for both
+directions. This Baguette configuration stages one full 36-row RGB565 strip:
+
+```blitzmax
+Local bus:TQSPIBus = QSPIOpen(0, 12, 13, 14, 16, 17, 15, 40000000, 25920, 4000000)
+```
+
+Build `split_clock_st77916_baguette_s3.bmx` for `baguette_s3` with a 204 KiB
+managed heap. It opens the bus once per staging size. All window commands,
+synchronous pixel writes and queued DMA writes use the 40 MHz setting. The
+command, dummy clocks and data of each read use the 4 MHz setting.
+
+Mean milliseconds per update across twelve frames, including the final wait:
+
+| Wire staging bytes | 36-row draw buffers | Graphics2D | Full UI | Progress bar only |
+| ---: | ---: | ---: | ---: | ---: |
+| 4,092 | 1 | 109.99 | 110.60 | 8.29 |
+| 4,092 | 2 | 110.88 | 111.79 | 8.58 |
+| 25,920 | 1 | 102.04 | 102.81 | 8.03 |
+| 25,920 | 2 | 95.40 | 97.90 | 8.28 |
+
+All twelve workload samples matched the previous 4 MHz readback hashes.
+Three full-screen patterns per staging size also matched every expected
+RGB565 value (777,600 pixel comparisons). Pattern and workload readbacks ran
+outside the timers on the same open connection as their writes. All timed
+loops recorded zero managed arena allocations.
+[Raw board measurements](results/baguette_s3_st77916_split_clock_2026-11-29.log).
+
+The [RGB565 staging profile](results/baguette_s3_st77916_rgb565_staging_2026-11-29.md) compares the original byte loop and native word copy on these same workloads.
+
+### Direct wire-order DMA on the Baguette S3
+
+Pass `True` as the fourth argument to `TST77916Display.Create()` to select
+`DisplayPixelFormatRGB565BE`. Both Graphics2D and retained UI still take
+ordinary RGB colors. The raster stores the most significant byte first, and
+the panel sends those bytes directly. The default driver uses native-order
+RGB565 and the staged transfer path.
+
+```blitzmax
+Local bus:TQSPIBus = QSPIOpen(0, 12, 13, 14, 16, 17, 15, 40000000, 25920, 4000000)
+Local panel:TST77916Display = TST77916Display.Create(bus, TST77916Config.HD18004C18(), 18, True)
+If Not panel Or Not panel.Initialize() Then RuntimeError "Display initialization failed"
+Local renderer:TPartial2DRenderer = TPartial2DRenderer.Create(panel, 36, 2)
+```
+
+Use DMA-accessible internal SRAM for the managed strips. The direct ESP32
+payload transactions require DMA-compatible source alignment and disable
+automatic DMA bounce buffers. The bus retains the submitted managed byte array
+until completion. The renderer draws into the spare strip during a queued
+transfer. External storage is supported by synchronous direct writes when
+its address meets the bus requirements. Queued direct writes use managed
+storage. On an unsuitable source the transfer reports failure.
+
+The split-clock benchmark now runs staged controls and direct DMA in one
+boot for each transfer limit. Mean milliseconds per frame, staged → direct,
+across twelve frames including the final DMA wait:
+
+| Max transfer bytes | 36-row buffers | Graphics2D | Full UI | Progress bar only |
+| ---: | ---: | ---: | ---: | ---: |
+| 4,092 | 1 | 40.52 → 31.53 | 41.06 → 31.19 | 4.13 → 3.55 |
+| 4,092 | 2 | 43.98 → 34.01 | 43.19 → 33.85 | 4.42 → 3.82 |
+| 25,920 | 1 | 32.58 → 23.87 | 33.19 → 23.69 | 3.85 → 3.24 |
+| 25,920 | 2 | 26.56 → 17.32 | 28.98 → 19.82 | 4.09 → 3.50 |
+
+The transfer limit sets the maximum pixel transaction size in both modes.
+Only the staged path reserves a pixel staging array of that size. With the
+25,920-byte limit, direct mode uses 25,920 bytes of raster storage for one
+strip and 51,840 for two. The corresponding staged totals are 51,840 and
+77,760 bytes. These figures exclude object headers, bus descriptors and UI
+state. Direct mode renders narrow damage with a compact row pitch. A padded
+source is transmitted one row at a time to avoid sending padding.
+
+All 24 final workload hashes matched the established panel readbacks. All
+twelve full RGB565 patterns passed (1,555,200 pixel comparisons, half in
+direct mode), and every timed loop reported zero managed arena allocations.
+[Raw timings and readbacks](results/baguette_s3_st77916_direct_dma_2026-11-29.log).
+
+### Direct DMA at 40 and 80 MHz on the Baguette S3
+
+The split-clock benchmark also runs direct DMA at 80 MHz with 4 MHz reads.
+The following pairs show mean milliseconds at 40 → 80 MHz and the percentage
+reduction in elapsed time. Each measurement covers twelve updates, including
+DMA completion. Both speeds use 36-row RGB565BE strips, the same scenes and
+the same 4 MHz readback configuration on the open bus. Pixel readback is
+outside the timed loops.
+
+| Max transfer bytes | Draw buffers | Graphics2D redraw | Full UI redraw | Progress bar only |
+| ---: | ---: | ---: | ---: | ---: |
+| 4,092 | 1 | 31.81 → 24.96 (21.5%) | 31.37 → 24.98 (20.4%) | 3.58 → 3.17 (11.4%) |
+| 4,092 | 2 | 34.17 → 28.07 (17.8%) | 34.08 → 28.27 (17.0%) | 3.85 → 3.44 (10.8%) |
+| 25,920 | 1 | 23.86 → 17.24 (27.7%) | 23.75 → 17.18 (27.7%) | 3.25 → 2.82 (13.2%) |
+| 25,920 | 2 | 17.33 → 14.44 (16.7%) | 19.79 → 14.43 (27.1%) | 3.49 → 3.08 (11.8%) |
+
+At each direct write clock all twelve final workload samples matched the
+reference hashes. Three patterns for each of two transfer limits gave
+777,600 pixel comparisons per clock, all correct on this board and wiring.
+All timed loops reported zero managed arena allocations. The capture also
+includes the two staged 40 MHz controls.
+[Raw timings and panel checks](results/baguette_s3_st77916_direct_dma_40_80mhz_2026-11-29.log).
+
+### Korvo-1 live and swapped RGB scanout
+
+Build `scanout_esp32_s31_korvo_1.bmx` for `esp32_s31_korvo_1` with
+`-r -heap-region psram -heap 512k`. The launcher runs the existing four
+presentation cases and ten retained-dashboard cases with one and then two
+driver-owned 800×480 RGB565 framebuffers in PSRAM. They occupy 768,000 and
+1,536,000 bytes respectively, excluding runtime and driver overhead. The panel
+uses the board preset's 18 MHz RGB pixel clock.
+
+Measured intervals over sixteen consecutive VSYNCs averaged
+28.25 ms (one buffer) and 28.25 ms (two buffers).
+The live framebuffer can be modified during scanout. The double-buffer path
+presents at a frame boundary and preserves dirty content for the next draw.
+The UI totals include prepare, render and present. Serial reporting and the
+benchmark delay between samples are outside those totals. This launcher also
+collects temporary objects before each UI frame, outside the timed phases. All values below
+are means in milliseconds over five presentation samples or seven UI samples.
+
+| Phase | Case | One live buffer | Two swapped buffers |
+| --- | --- | ---: | ---: |
+| present | full_frame | 0.18 | 31.77 |
+| present | center_32x32 | 0.26 | 14.12 |
+| ui_frame | single_status | 2.15 | 17.42 |
+| ui_frame | progress_bar | 4.17 | 15.59 |
+| ui_frame | dashboard_tick | 21.98 | 43.75 |
+| ui_frame | full_redraw | 25.51 | 56.68 |
+
+The presentation pattern matched the established checksum `1705702853`.
+Both modes ended with dashboard framebuffer checksum `3071686807`.
+These checks hash CPU-visible framebuffer memory. The VSYNC observations
+independently confirm that scanout was running.
+[All sample timings and checksums](results/esp32_s31_korvo_1_2026-11-29_scanout.log).
+
+### Korvo-1 SRAM strip and direct back-buffer dashboard rendering
+
+Build `strip_scanout_esp32_s31_korvo_1.bmx` with the same board and heap flags
+as the scanout launcher above. Both paths use two 800×480 RGB565 PSRAM buffers
+(1,536,000 bytes combined) and the 18 MHz RGB clock. The strip path adds
+76,800 bytes of internal SRAM. It replays the retained scene for each damaged
+strip, copies its pixels to the current PSRAM back buffer, then submits all
+dirty rectangles together for a single VSYNC swap.
+
+The board ran the direct control, the 48-row strip and the direct control again.
+Each pass used two warmups and seven measured updates per case. Each update
+started just after a VSYNC wait. Collection, the initial wait, framebuffer
+hashing and serial output were outside the timed interval. Times below are
+means in milliseconds, pooling the two direct controls. Total covers state
+update through return from presentation, including the driver's dirty-content
+preservation for the next draw. Strip render includes the measured copy time.
+
+| Dashboard case | Direct render | Strip render | Of which copy | Direct total | Strip total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| single_status | 1.79 | 4.93 | 0.21 | 27.89 | 27.86 |
+| dashboard_tick | 19.76 | 86.15 | 4.65 | 36.33 | 117.13 |
+| full_redraw | 23.45 | 98.19 | 9.33 | 44.00 | 129.14 |
+| arc_gauge | 8.19 | 50.33 | 1.54 | 29.90 | 62.21 |
+| sparkline | 5.69 | 16.33 | 2.01 | 30.63 | 30.76 |
+| progress_bar | 3.43 | 4.62 | 0.22 | 27.91 | 27.81 |
+| arc_gauge_no_ticks | 7.44 | 44.07 | 1.52 | 29.91 | 58.17 |
+| arc_gauge_no_text | 7.34 | 45.66 | 1.53 | 29.90 | 58.17 |
+| arc_gauge_arcs_only | 6.66 | 39.78 | 1.46 | 29.90 | 58.16 |
+| arc_gauge_thin_arc_only | 4.19 | 25.56 | 1.48 | 29.88 | 42.02 |
+
+All 210 measured updates recorded one swap. The full CPU-visible framebuffer
+hash, dirty region count and dirty area matched across all three passes for
+every case and sample. Each strip update copied exactly two bytes per dirty
+pixel. These checks cover framebuffer content and driver submission.
+
+Full redraw required ten strip replays and dashboard tick required eighteen.
+The full redraw spent 88.86 ms in strip rendering after subtracting the copy,
+compared with 23.45 ms drawing directly. These timings include traversal,
+clipping and raster work together. Small updates such as the progress bar
+reached the same refresh boundary in both modes.
+[Per-frame timings, copy counts and hashes](results/esp32_s31_korvo_1_2026-11-29_strip_scanout.log).
+
+### Korvo-1 dashboard strip-height profile
+
+Build `profile_strip_esp32_s31_korvo_1.bmx` for the same board with
+`-r -heap-region psram -heap 512k`. Each pass replays the status prelude of
+the ten-case suite before measuring the dashboard tick and full redraw.
+The first sweep times the usual render path. The second sweep instruments
+the widget tree and backing raster. Both sweep direct PSRAM and 24-, 48-
+and 96-row internal SRAM strips in that order. All cases use the two PSRAM
+scanout buffers, two warmups, seven samples, a VSYNC-aligned start and one
+swap per update. The 112 measured framebuffer hashes, dirty region counts
+and pixel counts matched their corresponding samples from the ten-case suite.
+
+Means below are milliseconds. Render includes strip setup, clear and copies.
+Update includes prepare, render and presentation through return from the swap.
+
+| Case | Strip rows | Extra SRAM (KiB) | Scene replays | Widget visits / draws | Backing raster calls | Render, probes off | Update, probes off |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| full_redraw | direct | 0 | 1 | 18 / 18 | 206 | 23.21 | 44.00 |
+| full_redraw | 24 | 37.5 | 20 | 239 / 129 | 1117 | 186.26 | 213.91 |
+| full_redraw | 48 | 75 | 10 | 126 / 71 | 605 | 110.42 | 128.76 |
+| full_redraw | 96 | 150 | 5 | 71 / 47 | 437 | 80.31 | 100.89 |
+| dashboard_tick | direct | 0 | 6 | 56 / 21 | 61 | 18.42 | 36.33 |
+| dashboard_tick | 24 | 37.5 | 33 | 324 / 123 | 423 | 141.21 | 165.61 |
+| dashboard_tick | 48 | 75 | 18 | 174 / 66 | 226 | 82.83 | 104.84 |
+| dashboard_tick | 96 | 150 | 10 | 98 / 37 | 117 | 53.82 | 76.76 |
+
+The instrumented render time splits into the following exclusive costs.
+Tree walk is scene time outside timed widget visibility, bounds, container
+viewport and paint calls. UI clip covers those visibility, bounds and container
+viewport operations. Widget paint covers widget/overlay/focus drawing above
+the backing raster, including primitive dispatch, text preparation, Graphics2D
+clipping and probe bookkeeping. Raster times the actual buffer drawing calls,
+including their own clipping and geometry. Clear times each strip reset.
+Other covers everything remaining in Render outside scene, clear and copy,
+including strip setup and dirty-region publication. Arc is a subset of raster.
+Timing small operations adds overhead, visible by comparing the instrumented
+sum with the probes-off render column. Use the breakdown for attribution
+within the instrumented sweep.
+
+| Case | Rows | Tree walk | UI clip | Widget paint | Raster | Clear | Copy | Other | Instrumented sum | Of raster, arc |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| full_redraw | direct | 0.43 | 0.67 | 6.23 | 18.94 | 0.00 | 0.00 | 0.43 | 26.71 | 6.03 |
+| full_redraw | 24 | 4.05 | 5.08 | 91.48 | 101.03 | 8.98 | 9.32 | 12.19 | 232.13 | 68.11 |
+| full_redraw | 48 | 2.38 | 2.98 | 43.38 | 55.00 | 6.48 | 9.03 | 7.65 | 126.91 | 34.18 |
+| full_redraw | 96 | 1.41 | 1.73 | 33.62 | 39.78 | 5.19 | 9.61 | 4.49 | 95.83 | 22.84 |
+| dashboard_tick | direct | 0.93 | 1.17 | 4.44 | 14.52 | 0.00 | 0.00 | 1.02 | 22.09 | 5.53 |
+| dashboard_tick | 24 | 5.01 | 5.82 | 44.84 | 81.93 | 14.73 | 4.82 | 16.66 | 173.81 | 61.83 |
+| dashboard_tick | 48 | 2.74 | 3.33 | 21.01 | 44.05 | 11.41 | 4.72 | 9.31 | 96.56 | 31.00 |
+| dashboard_tick | 96 | 1.64 | 1.95 | 12.31 | 25.07 | 10.11 | 4.55 | 7.08 | 62.72 | 15.63 |
+
+Each full redraw copied 768,000 bytes. Each six-region tick copied 336,184
+bytes. Taller strips reduced scene and primitive call counts while copy time
+stayed near 9 ms and 5 ms respectively. The gauge arc is particularly sensitive
+to replay. Its raster routine computes endpoints for every segment and ring,
+then clips the resulting lines. An intersecting strip can therefore repeat
+geometry for portions of the gauge outside that strip. The raster probes time
+the entire arc call, including geometry, clipping and pixel writes.
+[Per-frame profile and controls](results/esp32_s31_korvo_1_2026-11-29_strip_profile.log).
+
+### Korvo-1 cached gauge arc geometry
+
+The strip profile launcher also repeats both sweeps with a 4 KiB arc cache on
+the backing raster, allocated from the managed heap in PSRAM. The SRAM strip
+budgets remain 37.5, 75 and 150 KiB. To enable the cache in an application,
+call `raster.SetArcCacheBudget(4096)` once on the actual drawing buffer.
+The two slots fit the gauge track and its current value. A dashboard tick can
+replace the changed value geometry on its first draw and reuse it across the
+remaining strips. An unchanged gauge can reuse both entries across frames.
+The renderer replays the original rounded line segments and rejects segments
+whose endpoints both lie outside the same clip edge.
+
+Same-board, same-binary means in milliseconds over seven samples per case.
+Render and update times come from the uninstrumented sweeps. Arc time comes
+from separate sweeps with backing-raster probes enabled. Update includes
+VSYNC presentation and dirty-content preservation. All 224 measured updates
+matched the corresponding historical full framebuffer hashes, dirty areas,
+dirty region counts, copy counts and bytes, with one swap per update.
+
+| Case | Rows | Render uncached | Render cached | Update uncached | Update cached | Arc uncached | Arc cached |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| full_redraw | direct | 23.95 | 19.12 | 43.99 | 44.02 | 6.93 | 1.18 |
+| full_redraw | 24 | 166.86 | 97.91 | 189.69 | 129.18 | 78.76 | 3.00 |
+| full_redraw | 48 | 98.56 | 65.20 | 128.76 | 100.54 | 39.45 | 1.98 |
+| full_redraw | 96 | 72.11 | 49.66 | 100.89 | 72.67 | 26.40 | 1.60 |
+| dashboard_tick | direct | 19.59 | 16.57 | 36.31 | 36.34 | 6.34 | 2.66 |
+| dashboard_tick | 24 | 147.06 | 85.44 | 173.65 | 117.18 | 71.64 | 4.35 |
+| dashboard_tick | 48 | 85.22 | 55.84 | 112.88 | 84.66 | 35.87 | 3.36 |
+| dashboard_tick | 96 | 55.15 | 41.52 | 80.77 | 64.67 | 18.07 | 2.87 |
+
+[Per-frame controls and cached runs](results/esp32_s31_korvo_1_2026-11-29_arc_geometry.log).
+
+### Korvo-1 LVGL and Embedded.UI direct dashboard comparison
+
+Both dashboards run sequentially in the same firmware on the 320 MHz S31,
+using the same RGB driver, 18 MHz pixel clock and two driver-owned 800×480
+RGB565 PSRAM buffers. Both start immediately after waiting for VSYNC and
+present once per update. In LVGL DIRECT mode the launcher points one draw-buffer
+descriptor at the current physical back buffer, collects the rectangles from
+the flush callbacks, then submits one batch to the driver. The driver waits
+for the frame boundary and preserves the dirty bounding box in the next back
+buffer for both renderers.
+
+Both implementations run the nine status updates, then two warmups and seven
+measured samples per case. The LVGL version reads widget bounds from the laid-out
+Embedded.UI scene and uses matching Spleen 5×8 bitmaps at 3× and 4× scales.
+It updates all three status lamps and text colors, the gauge arc and percentage,
+the growing 64-sample history and the progress bar with the same sequence.
+LVGL uses its own arc, chart, bar and text drawing plus native invalidation.
+The software renderer uses a 96 KiB LVGL allocator pool. Embedded.UI uses the
+4 KiB arc cache, a 512 KiB managed PSRAM heap and the Korvo driver's eligible
+hardware fills. Both use the existing board build flags (native C compiled at
+`-Og`). Font storage, antialiasing and shape rasterization differ between engines.
+
+| Case | Renderer | Mean regions | Mean dirty pixels | Render (ms) | Total update (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| dashboard_tick | Embedded.UI | 6 | 168,092 | 16.79 | 36.31 |
+| dashboard_tick | LVGL 9.3.0 | 11 | 115,575 | 33.90 | 63.92 |
+| full_redraw | Embedded.UI | 1 | 384,000 | 19.09 | 44.00 |
+| full_redraw | LVGL 9.3.0 | 1 | 384,000 | 56.01 | 100.94 |
+
+Dirty pixels sum the submitted rectangle areas. Render measures the UI render
+call (LVGL includes flush-rectangle collection). Total starts before state
+mutation and ends after the swap and content preservation. GC, the initial
+VSYNC wait, logging and framebuffer hashing are outside the interval.
+The 14 Embedded.UI framebuffer hashes matched the earlier cached direct run.
+The 14 LVGL hashes matched an independent replay that forced a full redraw
+after each state update. A separate framebuffer capture confirmed matching
+dashboard layout, labels, gauge reading, history shape and bar extent.
+
+Stage the benchmark with a local [LVGL v9.3.0 release](https://github.com/lvgl/lvgl/releases/tag/v9.3.0)
+and an empty scratch directory. From the module root, run:
+
+```sh
+python3 benchmarks/graphics2d/lvgl_korvo/prepare.py /path/to/lvgl-9.3.0 /tmp/korvo-lvgl
+bmk makeapp -r -board esp32_s31_korvo_1 -heap-region psram -heap 512k -o /tmp/korvo-lvgl.bin /tmp/korvo-lvgl/compare.bmx
+```
+
+LVGL is a benchmark-only dependency. The archived sample log includes per-frame
+dirty counts, timings and hashes.
+[Paired dashboard measurements](results/esp32_s31_korvo_1_2026-11-29_lvgl_dashboard.log).
+
+### Korvo-1 dashboard at -O2 with hardware and software fills
+
+The same firmware ran Embedded.UI with its RGB565 fill accelerator enabled,
+Embedded.UI with the callback cleared, then LVGL 9.3.0 with software drawing.
+Both Embedded.UI passes used the same 4 KiB arc cache. The enabled pass counted
+480 successful PPA fills across setup, the prelude, warmups and measured frames.
+The disabled pass recorded zero. These workloads use no image blits.
+
+Use the staging and board build command above. After the initial build,
+select `CONFIG_COMPILER_OPTIMIZATION_PERF=y` in the staged board build's
+`sdkconfig` and clear `CONFIG_COMPILER_OPTIMIZATION_DEBUG`. Rebuild with the
+same command. The final optimization flag in `compile_commands.json` was
+`-O2` for all 419 LVGL and 54 other main-component C translation units,
+including the generated BlitzMax code, raster primitives and RGB driver.
+
+All times below are seven-sample means in milliseconds. The panel clock,
+dual RGB565 PSRAM buffers, one swap per update, state sequence, VSYNC start
+and timing boundaries are the same as in the preceding comparison.
+
+| Case | Renderer | Dirty pixels | Render (ms) | Total update (ms) |
+| --- | --- | ---: | ---: | ---: |
+| dashboard_tick | Embedded.UI, PPA fills | 168,092 | 14.33 | 36.30 |
+| dashboard_tick | Embedded.UI, CPU fills | 168,092 | 15.83 | 36.36 |
+| dashboard_tick | LVGL 9.3, software | 115,575 | 29.29 | 64.01 |
+| full_redraw | Embedded.UI, PPA fills | 384,000 | 17.48 | 43.98 |
+| full_redraw | Embedded.UI, CPU fills | 384,000 | 22.77 | 44.35 |
+| full_redraw | LVGL 9.3, software | 384,000 | 45.84 | 72.21 |
+
+Using CPU fills added 1.49 ms of render time to the tick and 5.29 ms to the
+full redraw. LVGL's software render took 13.46 ms longer than Embedded.UI's
+software render on the tick and 23.07 ms longer on the full redraw. Those
+differences retain about 90% and 81% of the corresponding render-time gaps
+measured with PPA fills enabled. Both Embedded.UI passes stayed within the
+same roughly 28.25 ms render deadline. LVGL reached the following refresh
+boundary in both workloads.
+
+All 42 measured samples matched the previous comparison for framebuffer hash,
+region count, submitted dirty pixels and one swap. Each LVGL hash also matched
+a separate replay from the initial state that forced a full redraw every time.
+[Per-frame timings and fill counts](results/esp32_s31_korvo_1_2026-11-29_lvgl_dashboard_o2.log).
+
+### Software-only dashboard draw costs on the Korvo at -O2
+
+Two separately linked profile builds run the same direct RGB565 dashboards
+with the PPA fill callback disabled and Embedded.UI's 4 KiB arc cache enabled.
+Each runs seven measured updates per workload first with counters off, then
+with counters on. The first build measures component drawing and the second
+measures only raster execution. Both keep all drawing, damage and swaps intact.
+All timed samples matched the prior software controls for hash, region count,
+dirty pixels and one swap. Both LVGL passes also replayed each measured state
+with a forced full redraw and checked its hash.
+
+**Timing boundaries.** The component profile times the gauge's track/value arc
+draw requests, the sparkline/series draw, label or text drawing, and filled
+shapes with their borders. Chart backgrounds and borders are charged to fills,
+gauge text to text, and gauge tick marks to other. Embedded.UI timers wrap the
+corresponding widget/Graphics2D calls and physical buffer methods. LVGL timers
+wrap label drawing, series drawing, arc/label/rectangle submission, and the SW
+draw-task executor. Each executor task is charged by type; a line belongs to
+the chart only when its descriptor identifies the chart object. Nested timers
+charge each cycle once, including when submission dispatches a different
+widget's task. Other is render wall time less these four buckets; it includes
+unscoped widget work, traversal, clipping and refresh machinery. State updates,
+VSYNC presentation and framebuffer preservation are outside render time.
+
+Mean milliseconds per update. Delta is LVGL minus Embedded.UI.
+
+
+**Component profile**
+
+| Cost | Tick Embedded.UI | Tick LVGL | Tick delta | Full Embedded.UI | Full LVGL | Full delta |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gauge arc | 2.37 | 3.07 | 0.70 | 0.97 | 4.16 | 3.19 |
+| Chart series | 0.94 | 3.34 | 2.40 | 0.99 | 3.72 | 2.73 |
+| Text | 0.92 | 3.37 | 2.45 | 4.83 | 19.52 | 14.69 |
+| Fills and borders | 7.96 | 9.34 | 1.37 | 13.08 | 15.22 | 2.14 |
+| Other | 4.62 | 11.62 | 7.00 | 3.48 | 9.31 | 5.83 |
+| Total render, probes on | 16.80 | 30.72 | 13.92 | 23.36 | 51.94 | 28.58 |
+| Total render, probes off | 16.76 | 30.71 | 13.95 | 23.24 | 51.78 | 28.54 |
+
+**Raster-only profile**
+
+| Cost | Tick Embedded.UI | Tick LVGL | Tick delta | Full Embedded.UI | Full LVGL | Full delta |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gauge arc | 2.30 | 1.80 | -0.50 | 0.92 | 2.55 | 1.63 |
+| Chart series | 0.45 | 2.67 | 2.22 | 0.51 | 2.99 | 2.48 |
+| Text | 0.53 | 2.70 | 2.16 | 3.00 | 17.11 | 14.11 |
+| Fills and borders | 7.52 | 8.17 | 0.66 | 12.73 | 14.66 | 1.93 |
+| Other | 6.33 | 15.50 | 9.17 | 6.87 | 13.36 | 6.49 |
+| Total render, probes on | 17.13 | 30.84 | 13.71 | 24.03 | 50.67 | 26.64 |
+| Total render, probes off | 17.08 | 30.72 | 13.65 | 23.96 | 50.38 | 26.42 |
+
+Text accounted for 14.69 ms (51%) of the full-redraw component gap. The
+independent raster-only build measured 14.11 ms extra for text execution.
+On the tick, chart and text together accounted for 4.85 ms. LVGL executed
+an average of 37 chart line tasks per tick while Embedded.UI sent one
+polyline to the buffer. The component gap left 7.00 ms on the tick outside
+the four timed categories. This residual has no finer attribution here.
+
+The original uninstrumented firmware was also rerun. Its software render gaps
+were 13.48 ms on the tick (15.82 vs 29.30 ms) and 23.01 ms on the full redraw
+(22.78 vs 45.78 ms). The separately linked probe builds change absolute timing
+even with counters disabled. Their within-build deltas quantify attribution;
+individual buckets are estimates for the original firmware.
+
+To reproduce, stage and build a fresh copy of the comparison at -O2 as above.
+Then run `python3 benchmarks/graphics2d/lvgl_korvo/instrument.py /tmp/korvo-lvgl`
+from the module root. This instruments only the scratch LVGL and generated
+C sources. Run `ninja` in the stage's board-specific `.bmx/compare.release.*`
+build directory and flash that directory's image using its `@flash_args`.
+Repeat in another fresh stage with `--raster-only` for the narrower check.
+All 473 main-component C compilation commands in both builds used -O2. Raw
+`COST` records precede their sample, contain exclusive cycles at 320 MHz
+(320 cycles/µs), and are emitted outside the timed interval. The extra records
+after the last LVGL sample come from its full-redraw verification replay.
+
+[Component samples](results/esp32_s31_korvo_1_2026-11-29_sw_cost_detail.log) · [Raster-only samples](results/esp32_s31_korvo_1_2026-11-29_sw_cost_light.log) · [Original firmware control](results/esp32_s31_korvo_1_2026-11-29_sw_cost_control.log).
+
+### Korvo-1 widget damage trace
+
+`damage_esp32_s31_korvo_1.bmx` runs the software-only direct dashboard at
+-O2 with the 4 KiB arc cache, then replays the same states, records the UI
+rectangles and forces a full redraw for each hash check. The LVGL comparison
+launcher also reports per-tick flush rectangles outside its timed interval.
+All areas below are submitted rectangle pixels, averaged over the seven tick
+samples. Rectangles were assigned to their respective dashboard widgets by
+screen position. The sums agree with the per-frame submission counters.
+
+| Widget | Embedded.UI before | Embedded.UI after | LVGL 9.3 |
+| --- | ---: | ---: | ---: |
+| Gauge | 49,456 | 29,744 | 6,875 |
+| Chart | 82,368 | 50,519 | 82,368 |
+| Progress bar | 11,968 | 2,206 | 8,944 |
+| Status × 3 | 24,300 | 24,300 | 17,388 |
+| **Total** | **168,092** | **106,769** | **115,575** |
+
+Originally each value setter dirtied the complete widget. LVGL refreshed
+smaller gauge and status regions while refreshing the entire chart.
+Embedded.UI now bounds the fixed-range chart damage by the old and new
+sample extrema, including evicted samples. Appending can move all existing
+points horizontally. Auto-ranging and out-of-range samples retain whole-widget
+invalidation. Gauge value damage covers the arc, ticks and all possible rows
+of numeric and suffix glyphs, avoiding the unused band down to the static
+caption. The rounded bar covers both the old and new moving ends, including
+both caps when the shorter width constrains the corner radius.
+
+In the dedicated before/after software-only trace, tick preparation averaged
+0.47 → 0.71 ms, render 15.14 → 12.01 ms, and total update 36.18 → 36.06 ms.
+The six dirty rectangles averaged 61,323 fewer pixels (36.5%). Full redraw
+remained 384,000 pixels (21.70 → 21.85 ms render). Both tick paths reached
+the same refresh boundary and the RGB driver preserved content after the swap.
+The fresh paired firmware measured 11.83 ms software render and 36.25 ms total
+for Embedded.UI versus 30.13 ms and 64.03 ms for LVGL. Each direct pass used
+two 800×480 PSRAM RGB565 buffers and one swap per update.
+
+All measured hashes matched the corresponding historical renderer controls;
+the before/after Embedded.UI and LVGL full-redraw replays passed.
+[Before trace](results/esp32_s31_korvo_1_2026-11-29_widget_damage_baseline.log) · [After trace](results/esp32_s31_korvo_1_2026-11-29_widget_damage_tight.log) · [Paired LVGL trace](results/esp32_s31_korvo_1_2026-11-29_widget_damage_compare.log).
+
+### Pico 2 W and ST77916 at 4 MHz
+
+The staged Pico PIO/DMA path ran the same 360×360 workloads with 36-row
+RGB565 strips. Each mean covers 12 updates and includes transfer completion.
+The draw buffers used 25,920 or 51,840 bytes, plus the common 4,092-byte
+driver staging array. Only the final transfer chunk per strip can overlap
+rendering. At full width the staging array holds five complete rows.
+
+| Mean ms per update | One strip | Two strips |
+| --- | ---: | ---: |
+| Graphics2D redraw | 164.63 | 164.35 |
+| Full UI redraw | 165.88 | 164.71 |
+| Progress bar update | 4.00 | 4.14 |
+
+The colour bands passed and all 129,600 pixels of a separate test pattern
+matched. Both buffer counts reproduced the Baguette panel sample hashes for
+all three workloads. All six timed loops reported zero managed arena
+allocations. The timing differences are under 1% for full redraws in this run.
+[USB capture](results/pico2_w_st77916_36_rows_2026-11-29.log).
+
+### Pico 2 W whole-strip DMA
+
+The same staged RGB565 workloads ran with 4 MHz reads throughout. Increasing
+the transaction limit from 4,092 to 25,920 bytes fits all 36 full-width rows
+in one pixel DMA submission. The two address-window commands remain separate.
+The staging array costs 25,920 bytes in addition to 25,920 or 51,840 bytes of
+draw storage. The default bus limit remains 4,092 bytes.
+
+Mean ms per update (12 frames, including completion). Each pair gives one
+draw buffer followed by two. Clocks are requested write frequencies.
+
+| Write MHz | Transfer limit (bytes) | Graphics2D redraw | Full UI redraw | Progress bar |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 4,092 | 165.21 / 164.88 | 166.82 / 165.53 | 4.09 / 4.24 |
+| 4 | 25,920 | 152.92 / 140.73 | 154.13 / 144.47 | 4.23 / 4.38 |
+| 16 | 25,920 | 49.12 / 41.07 | 50.99 / 43.52 | 2.67 / 2.64 |
+| 40 | 25,920 | 30.85 / 21.99 | 32.65 / 25.11 | 2.82 / 2.92 |
+
+All four colour-band and full-pattern checks passed (518,400 RGB565 pixel
+comparisons). All 24 workload samples matched the historical panel hashes.
+Panel reads were outside the timers. All 24 timed loops reported zero
+managed arena allocations. Dirty progress updates submit one small region
+per frame and finish it before returning, leaving no next strip to overlap.
+
+After the last successful hash, the benchmark hit an array error advancing
+the temporary clock list after explicit garbage collections. The generated
+loop held the list outside the managed root frame. The revised entry point
+calls the four cases explicitly. The capture below includes the error.
+[Serial capture](results/pico2_w_st77916_whole_strip_2026-11-29.log).
+
+The revised firmware completed all four cases through `PICO,done`. All
+24 panel sample hashes matched the first run and the four full-panel
+patterns again had zero mismatches. At 40 MHz writes and 4 MHz reads,
+one/two buffers averaged 35.54/26.51 ms for Graphics2D, 37.18/28.25 ms for
+full UI redraws and 3.81/3.92 ms for the progress update.
+[Completed rerun](results/pico2_w_st77916_whole_strip_verified_2026-11-29.log).
+
+### Pico 2 W direct wire-order DMA at 40 MHz
+
+The ST77916 direct option renders into RGB565BE strips. Pico DMA reads
+the strip storage directly. The queued path keeps the managed source
+alive through completion. Both modes used a 25,920-byte transfer limit,
+36-row buffers, 40 MHz writes and 4 MHz reads. Direct mode saved the
+25,920-byte staging array in both buffer configurations.
+
+Mean ms per update, including DMA completion. The firmware ran staged,
+direct, direct and staged cases, each with twelve updates per workload
+and buffer count (24 updates per reported mean).
+
+| Workload | Staged, one | Direct, one | Staged, two | Direct, two |
+| --- | ---: | ---: | ---: | ---: |
+| Graphics2D redraw | 34.12 | 31.71 | 24.63 | 22.90 |
+| Full UI redraw | 35.30 | 33.07 | 27.23 | 25.12 |
+| Progress update | 3.45 | 3.88 | 3.59 | 4.24 |
+
+All 24 panel sample hashes in the 40 MHz comparison matched their
+references. The four full-panel patterns had zero mismatches across 518,400
+RGB565 pixels. Panel reads followed the timed loops, which each reported
+zero managed arena allocations. The capture includes the preceding staged
+4 MHz and 16 MHz controls.
+[USB capture](results/pico2_w_st77916_direct_dma_40mhz_2026-11-29.log).
+
+### Pico 2 W direct DMA at the PIO clock ceiling
+
+The board reported a 150 MHz system clock. The current quad writer needs
+two PIO instructions per clock, giving a 75 MHz payload clock at divider
+one. The comparison kept the requested read clock at 4 MHz and used
+25,920-byte direct strips. Write-clock order was 40, 75, 75, 40 MHz.
+Both speeds received the same two full-panel patterns. All 518,400 RGB565
+pixel comparisons and all 24 workload sample hashes passed on this wiring.
+
+Mean milliseconds per update over 24 updates per cell, through DMA
+completion. Panel readback ran outside the timers.
+
+| Workload | One strip, 40 MHz | One strip, 75 MHz | Two strips, 40 MHz | Two strips, 75 MHz |
+| --- | ---: | ---: | ---: | ---: |
+| Graphics2D redraw | 30.99 | 27.20 | 21.77 | 24.20 |
+| Full UI redraw | 31.16 | 28.74 | 23.37 | 25.62 |
+| Progress update | 3.50 | 4.19 | 3.83 | 4.57 |
+
+Dual-buffer Graphics2D DMA wait averaged 2.08 ms at 40 MHz and 1.44 ms
+at 75 MHz. End-to-end timings also reflect variation in CPU rendering:
+the two 40 MHz dual-buffer Graphics2D passes took 24.58 and 18.96 ms,
+including 8.57 and 6.20 ms in the drawing callback. The difference
+between their totals exceeds the mean difference between clocks.
+[USB capture](results/pico2_w_st77916_direct_dma_clock_limit_2026-11-29.log).
+
+### Retained labelled gauge
+
+The 97×79 RGB565 gauge uses ten command slots: one background, two arcs,
+five lines (ticks, needle and accent) and two bitmap labels. The unit label
+has its own rotated, clipped view. Run `python3 tests/run_partial_host.py`
+from the embedded module to compare immediate drawing against full-buffer
+and seven-row strip replay pixel by pixel at four orientations. A separate
+damaged region cuts through the gauge. The fixture also checks capacity,
+slot reuse and allocations during the timed loops.
+
+Release build on macOS arm64, mean microseconds per complete gauge over
+4,000 frames at orientation zero. Strip timing includes strip clears and
+the mock display copying each result into an assembled frame in RAM.
+
+| Path | Immediate | Retained |
+| --- | ---: | ---: |
+| Full RGB565 buffer | 13.50 | 13.75 |
+| Seven-row strips | 105.00 | 69.75 |
+
+Creating the ten-slot list consumed 1,744 managed allocation bytes on this
+host, measured across list creation with the font already loaded. The count
+includes the list, slot array and preallocated commands. Raster buffers and
+referenced assets are separate. All four timed loops allocated zero managed
+bytes. Desktop timing uses a millisecond clock over the entire loop.
+[Captured results](results/retained_gauge_macos_arm64_2026-11-29.log).

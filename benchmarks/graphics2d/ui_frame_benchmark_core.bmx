@@ -8,6 +8,7 @@ Import Embedded.Drivers.Display
 Import Embedded.Drivers.Display.Fonts.Spleen.Size5x8
 Import Embedded.Graphics2D
 Import Embedded.System.Time
+Import Embedded.Runtime.Memory
 Import Embedded.UI
 
 Const UIFrameBenchmarkSamples:Int = 7
@@ -40,6 +41,7 @@ Type TUIFrameBenchmark
 	Field linkState:TUIStatusIndicator
 	Field sensorState:TUIStatusIndicator
 	Field storageState:TUIStatusIndicator
+	Field collectBeforeFrame:Int
 	Field tickIndex:Int
 	Field pixelFormatName:String
 
@@ -47,6 +49,25 @@ Type TUIFrameBenchmark
 		If Not display Or Not frame Then Return Null
 		If frame.Width() <> display.Width() Or frame.Height() <> display.Height() Then Return Null
 
+		Local ui:TUIContext = TUIContext.CreateDisplayOnlyWithBuffer(frame, display, CreateTheme())
+		Return CreateWithContext(display, frame, ui)
+	End Function
+
+	Function CreateTheme:TUITheme()
+		Local theme:TUITheme = TUITheme.Dark(Spleen5x8Font())
+		theme.SetFont(Spleen5x8Font(), 3)
+		theme.screen.background = $0b1119
+		theme.progress.background = $26323d
+		theme.progress.border = $71818e
+		theme.progressFill.background = $20b8ea
+		theme.controlActive.background = $20b8ea
+		theme.controlActive.foreground = $eaffff
+
+		Return theme
+	End Function
+
+	Function CreateWithContext:TUIFrameBenchmark(display:TDisplay, frame:TDisplayBuffer, ui:TUIContext)
+		If Not display Or Not frame Or Not ui Then Return Null
 		Local benchmark:TUIFrameBenchmark = New TUIFrameBenchmark
 		benchmark.display = display
 		benchmark.frame = frame
@@ -61,17 +82,7 @@ Type TUIFrameBenchmark
 				benchmark.pixelFormatName = "unknown"
 		End Select
 
-		Local theme:TUITheme = TUITheme.Dark(Spleen5x8Font())
-		theme.SetFont(Spleen5x8Font(), 3)
-		theme.screen.background = $0b1119
-		theme.progress.background = $26323d
-		theme.progress.border = $71818e
-		theme.progressFill.background = $20b8ea
-		theme.controlActive.background = $20b8ea
-		theme.controlActive.foreground = $eaffff
-
-		benchmark.ui = TUIContext.CreateDisplayOnlyWithBuffer(frame, display, theme)
-		If Not benchmark.ui Then Return Null
+		benchmark.ui = ui
 		benchmark.graphics = benchmark.ui.Graphics()
 		benchmark.BuildScene()
 		If Not benchmark.ui.Present() Then Return Null
@@ -200,6 +211,8 @@ Type TUIFrameBenchmark
 
 	Method ExecuteFrame(caseId:Int, prepareUs:ULong Var, renderUs:ULong Var, ..
 			presentUs:ULong Var, dirtyRegions:Int Var, dirtyPixels:Long Var)
+		' Drop prior serial-report temporaries outside the measured phases when requested.
+		If collectBeforeFrame Then CollectObjects()
 		Local started:ULong = MonotonicMicroseconds()
 		ApplyCase(caseId)
 		prepareUs = MonotonicMicroseconds() - started

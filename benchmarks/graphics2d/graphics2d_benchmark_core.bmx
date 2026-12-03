@@ -396,7 +396,8 @@ Type TGraphics2DBenchmark
 	Method FrameChecksum:UInt()
 		Local pixels:Byte Ptr = frame.Pixels()
 		Local checksum:UInt = $811c9dc5:UInt
-		For Local index:Int = 0 Until frame.Size()
+		Local size:Int = frame.Size()
+		For Local index:Int = 0 Until size
 			checksum :~ UInt(pixels[index])
 			checksum :* 16777619
 		Next

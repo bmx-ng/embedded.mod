@@ -532,6 +532,12 @@ The four Pico data pins must be consecutive.
 | CS | GPIO22 | GP15 |
 | RST | GPIO20 | GP20 |
 
+The [Baguette S3 diagnostic](../tests/hardware/display/st77916_baguette_s3.bmx)
+uses GPIO12 for SCL, GPIO13/14/16/17 for IO0/1/2/3 respectively, GPIO15 for
+CS and GPIO18 for RST. With the HD18004C18 panel at 4 MHz, five-row local
+buffers produced visible red, green, blue and white bands and repeated RGB565
+GRAM readback passes. BL was left unconnected on the tested module.
+
 Power and backlight wiring depend on the module. TE is optional and the
 current presentation path does not wait for it.
 

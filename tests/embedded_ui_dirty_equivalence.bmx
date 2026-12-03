@@ -50,8 +50,7 @@ Function CheckBuffers(dirty:TDisplayBuffer, complete:TDisplayBuffer, phase:Strin
 	Local dirtyPixels:Byte Ptr = dirty.Pixels()
 	Local completePixels:Byte Ptr = complete.Pixels()
 	For Local index:Int = 0 Until dirty.Size()
-		Check(dirtyPixels[index] = completePixels[index], ..
-			phase + ": dirty rendering differs at byte " + index)
+		If dirtyPixels[index] <> completePixels[index] Then RuntimeError phase + ": dirty rendering differs at byte " + index
 	Next
 End Function
 
@@ -96,7 +95,68 @@ Function RunFormat(format:Int, name:String)
 	complete.Close()
 End Function
 
+Type TValueFixture
+	Field frame:TDisplayBuffer
+	Field ui:TUIContext
+	Field gauge:TUIArcGauge
+	Field chart:TUISparkline
+	Field bar:TUIProgressBar
+
+	Function Create:TValueFixture(format:Int)
+		Local f:TValueFixture = New TValueFixture
+		f.frame = TDisplayBuffer.Create(103, 159, format)
+		Local theme:TUITheme = TUITheme.Dark(Spleen5x8Font())
+		theme.screen.background = 0
+		theme.progress.background = 0
+		f.ui = TUIContext.CreateDisplayOnlyWithBuffer(f.frame, Null, theme)
+		Local page:TUIColumn = f.ui.Root()
+		f.gauge = page.ArcGauge(-100, 100, 0)
+		f.gauge.SetHeight(79)
+		f.gauge.SetUnit("%~nunits")
+		f.chart = page.Sparkline(3)
+		f.chart.SetRange(0, 100)
+		f.chart.SetHeight(36)
+		f.bar = page.ProgressBar(0, 100, 0)
+		f.bar.SetHeight(31)
+		f.bar.Style().cornerRadius = 12
+		Return f
+	End Function
+End Type
+
+Function CheckValueDamage(format:Int)
+	Local f:TValueFixture = TValueFixture.Create(format)
+	Local expected:TDisplayBuffer = TDisplayBuffer.Create(f.frame.Width(), f.frame.Height(), format)
+	f.ui.Render()
+	Local values:Int[] = [1, 4, 100, 99, 3, 0, 64, -10, 111, 33, 48, 54, 37]
+	For Local part:Int = 0 To 3
+		If part = 3 Then f.chart.SetAutoRange(True)
+		For Local value:Int = EachIn values
+			Select part
+				Case 0
+					f.bar.SetValue(value)
+				Case 1
+					f.gauge.SetValue(value)
+				Default
+					f.chart.AddValue(value)
+					f.chart.AddValue(value + 1)
+			End Select
+			f.ui.Render()
+			MemCopy(expected.Pixels(), f.frame.Pixels(), Size_T(f.frame.Size()))
+			' Start the independent full repaint from a different pixel pattern.
+			f.frame.FillRect(0, 0, f.frame.Width(), f.frame.Height(), $ffffff)
+			f.ui.InvalidateAll()
+			f.ui.Render()
+			CheckBuffers(expected, f.frame, "value damage " + format + "/" + part + "/" + value)
+		Next
+	Next
+	f.ui.Close()
+End Function
+
 RunFormat(DisplayPixelFormatMono1, "mono1")
 CollectObjects()
 RunFormat(DisplayPixelFormatRGB565, "rgb565")
+CollectObjects()
+CheckValueDamage(DisplayPixelFormatMono1)
+CollectObjects()
+CheckValueDamage(DisplayPixelFormatRGB565)
 Print "embedded UI dirty equivalence: PASS"

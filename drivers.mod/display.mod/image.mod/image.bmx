@@ -171,6 +171,7 @@ Type TEmbeddedImage Final
 		Local width:Int = ImageU16(data, 8)
 		Local height:Int = ImageU16(data, 10)
 		Local format:Int = ImageU16(data, 12)
+		If format = DisplayPixelFormatRGB565BE Then Return Null ' Raster-only format.
 		Local encoding:Int = ImageU16(data, 14)
 		Local stride:Int = Int(ImageU32(data, 16))
 		Local pixels:Int = Int(ImageU32(data, 20))

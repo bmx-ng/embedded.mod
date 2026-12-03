@@ -5,7 +5,7 @@ SuperStrict
 Rem
 bbdoc: Portable quad-SPI command and data transport for embedded peripherals.
 about: Eight-bit command and 24-bit address phases use one data line. Payloads
-can use one or four lines. Transactions complete before returning.
+can use one or four lines. Write and Read complete before returning. BeginQuadWrite supports one pending DMA transfer.
 End Rem
 Module Embedded.Hardware.QSPI
 ?esp32
@@ -15,9 +15,54 @@ Import "native/pico_qspi.c"
 ?embedded
 
 Rem
-bbdoc: A synchronous quad-SPI peripheral connection.
+bbdoc: A quad-SPI peripheral connection with optional queued writes.
 End Rem
 Type TQSPIBus Abstract
+	Method MaxTransferBytes:Int()
+		Return 4092
+	End Method
+
+	Rem
+	bbdoc: True when the bus can transmit quad payloads directly from DMA-accessible memory.
+	End Rem
+	Method SupportsDirectQuad:Int()
+		Return False
+	End Method
+
+	Rem
+	bbdoc: Synchronously sends a quad payload from suitably aligned DMA memory without a bounce buffer.
+	returns: True when the write completes. Invalid or inaccessible storage fails the transfer.
+	End Rem
+	Method WriteDirectQuad:Int(opcode:Byte, address:UInt, data:Byte Ptr, length:Int)
+		Return False
+	End Method
+
+	Rem
+	bbdoc: Queues a slice of a managed DMA-accessible array, retaining it through FinishWrite.
+	End Rem
+	Method BeginQuadWriteRange:Int(opcode:Byte, address:UInt, data:Byte[], offset:Int, length:Int)
+		If offset <> 0 Then Return False
+		Return BeginQuadWrite(opcode, address, data, length)
+	End Method
+
+	Method SupportsQueuedQuad:Int()
+		Return False
+	End Method
+
+	Rem
+	bbdoc: Starts a single quad write. Keep the source unchanged until FinishWrite returns.
+	about: On success the bus retains the managed array. ESP32 requires DMA-accessible
+	aligned source storage for queued writes. An unsuitable array fails at submission.
+	Close drains an outstanding write.
+	End Rem
+	Method BeginQuadWrite:Int(opcode:Byte, address:UInt, data:Byte[], length:Int)
+		Return False
+	End Method
+
+	Method FinishWrite:Int()
+		Return False
+	End Method
+
 	Rem
 	bbdoc: Writes a command, address and optional payload.
 	param: Eight-bit command opcode.
@@ -49,13 +94,61 @@ End Type
 ?esp32 Or pico
 Private
 Extern "C"
-	Function _QSPICreate:Byte Ptr(controller:Int, clockPin:Int, io0:Int, io1:Int, io2:Int, io3:Int, chipSelect:Int, frequency:UInt) = "bmx_embedded_qspi_create"
+?esp32
+	Function _QSPIWriteDirect:Int(handle:Byte Ptr, opcode:UInt, address:UInt, data:Byte Ptr, length:Int) = "bmx_embedded_qspi_write_direct"
+?esp32 Or pico
+	Function _QSPICreate:Byte Ptr(controller:Int, clockPin:Int, io0:Int, io1:Int, io2:Int, io3:Int, chipSelect:Int, frequency:UInt, maxTransferBytes:Int, readFrequency:UInt) = "bmx_embedded_qspi_create"
 	Function _QSPIWrite:Int(handle:Byte Ptr, opcode:UInt, address:UInt, data:Byte Ptr, length:Int, quad:Int) = "bmx_embedded_qspi_write"
 	Function _QSPIRead:Int(handle:Byte Ptr, opcode:UInt, address:UInt, data:Byte Ptr, length:Int, dummyClocks:Int) = "bmx_embedded_qspi_read"
 	Function _QSPIClose(handle:Byte Ptr) = "bmx_embedded_qspi_close"
-End Extern
 
+	Function _QSPIBeginQuad:Int(handle:Byte Ptr, opcode:UInt, address:UInt, data:Byte Ptr, length:Int) = "bmx_embedded_qspi_begin_quad"
+	Function _QSPIFinish:Int(handle:Byte Ptr) = "bmx_embedded_qspi_finish"
+End Extern
+?esp32 Or pico
 Type TNativeQSPIBus Extends TQSPIBus
+	Field transferLimit:Int
+
+	Method MaxTransferBytes:Int() Override
+		Return transferLimit
+	End Method
+	Field pending:Byte[]
+
+	Method SupportsDirectQuad:Int() Override
+		Return handle <> Null
+	End Method
+
+	Method WriteDirectQuad:Int(opcode:Byte, address:UInt, data:Byte Ptr, length:Int) Override
+?esp32
+		Return _QSPIWriteDirect(handle, UInt(opcode) & $ff, address, data, length)
+?pico
+		Return Write(opcode, address, data, length, True)
+?esp32 Or pico
+	End Method
+
+	Method SupportsQueuedQuad:Int() Override
+		Return handle <> Null
+	End Method
+
+	Method BeginQuadWrite:Int(opcode:Byte, address:UInt, data:Byte[], length:Int) Override
+		Return BeginQuadWriteRange(opcode, address, data, 0, length)
+	End Method
+
+	Method BeginQuadWriteRange:Int(opcode:Byte, address:UInt, data:Byte[], offset:Int, length:Int) Override
+		If pending Or offset < 0 Or length <= 0 Or length > data.Length - offset Then Return False
+		pending = data
+		If _QSPIBeginQuad(handle, UInt(opcode) & $ff, address, Varptr data[offset], length) Then Return True
+		pending = Null
+		Return False
+	End Method
+
+	Method FinishWrite:Int() Override
+		If Not pending Then Return False
+		Local result:Int = _QSPIFinish(handle)
+		pending = Null
+		Return result
+	End Method
+?esp32 Or pico
 	Field handle:Byte Ptr
 
 	Method Write:Int(opcode:Byte, address:UInt, data:Byte Ptr, length:Int, quad:Int) Override
@@ -69,6 +162,7 @@ Type TNativeQSPIBus Extends TQSPIBus
 	Method Close() Override
 		If handle Then _QSPIClose(handle)
 		handle = Null
+		pending = Null
 	End Method
 
 	Method Delete()
@@ -89,18 +183,22 @@ param: The data line one GPIO.
 param: The data line two GPIO.
 param: The data line three GPIO.
 param: The active-low chip-select GPIO.
-param: The requested clock in hertz.
+param: Requested write clock in hertz, including queued writes.
+param: Maximum transaction size. ESP32 can reserve a larger DMA descriptor chain. Pico uses one DMA transaction for a contiguous quad payload up to this size. The default is 4092 bytes.
+param: Requested read clock in hertz for the complete read transaction. Zero or omitted uses the write clock.
 returns: A bus connection, or Null if unavailable or configuration fails.
 about: On ESP32 the connection claims the selected SPI controller until Close.
 On Pico it claims a PIO state machine and DMA channel; IO0-IO3 must be
 consecutive GPIOs in ascending order.
 End Rem
-Function QSPIOpen:TQSPIBus(controller:Int, clockPin:Int, io0:Int, io1:Int, io2:Int, io3:Int, chipSelect:Int, frequency:UInt)
+Function QSPIOpen:TQSPIBus(controller:Int, clockPin:Int, io0:Int, io1:Int, io2:Int, io3:Int, chipSelect:Int, frequency:UInt, maxTransferBytes:Int = 4092, readFrequency:UInt = 0)
+	If Not readFrequency Then readFrequency = frequency
 ?esp32 Or pico
-	Local handle:Byte Ptr = _QSPICreate(controller, clockPin, io0, io1, io2, io3, chipSelect, frequency)
+	Local handle:Byte Ptr = _QSPICreate(controller, clockPin, io0, io1, io2, io3, chipSelect, frequency, maxTransferBytes, readFrequency)
 	If Not handle Then Return Null
 	Local bus:TNativeQSPIBus = New TNativeQSPIBus
 	bus.handle = handle
+	bus.transferLimit = maxTransferBytes
 	Return bus
 ?embedded And Not esp32 And Not pico
 	Return Null
