@@ -10,6 +10,7 @@ End Type
 Type TAssembledDisplay Extends TDisplay
 	Field output:TDisplayBuffer
 	Field writes:Int
+	Field fullRows:Int
 	Field alignment:Int = 1
 	Field failAt:Int
 	Field pending:TDisplayBuffer
@@ -20,6 +21,9 @@ Type TAssembledDisplay Extends TDisplay
 	End Method
 	Method Height:Int()
 		Return 27
+	End Method
+	Method LocalRequiresFullRows:Int() Override
+		Return fullRows
 	End Method
 	Method LocalRowAlignment:Int() Override
 		Return alignment
@@ -52,6 +56,7 @@ Type TAssembledDisplay Extends TDisplay
 		RuntimeError "Unexpected full-raster submission"
 	End Method
 	Method PresentLocalPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, x:Int, y:Int, width:Int, height:Int)
+		If fullRows And (x <> 0 Or width <> Self.Width()) Then RuntimeError "Incomplete physical row"
 		If y Mod alignment Or ((y + height) Mod alignment And y + height <> Self.Height()) Then RuntimeError "Unaligned transfer"
 		writes :+ 1
 		If writes = failAt Then Return DisplayErrorGeneric
@@ -176,6 +181,10 @@ Function Exercise(format:Int, rotation:Int, buffers:Int)
 	Compare(display.output, full)
 	If renderer.PresentRegion(list, 5, 3, 4, 9) <= 0 Then RuntimeError "Page reconstruction failed"
 	Compare(display.output, full)
+	display.fullRows = True
+	If renderer.PresentRegion(list, 5, 3, 4, 9) <= 0 Then RuntimeError "Full row reconstruction failed"
+	Compare(display.output, full)
+	display.fullRows = False
 	display.writes = 0
 	Local partial:TUIContext = TPartialUIContext.CreatePartial(display, rows, Null, buffers)
 	Local reference:TUIContext = TUIContext.CreateWithBuffer(full, display)

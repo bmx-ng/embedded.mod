@@ -28,10 +28,15 @@ with tempfile.TemporaryDirectory(prefix="rendertest", suffix=".mod", dir=root.pa
         if (source.parent / "native").exists():
             shutil.copytree(source.parent / "native", target.parent / "native")
 
-    for source in ("tests/embedded_partial_equivalence.bmx", "benchmarks/graphics2d/retained_gauge.bmx"):
+    for source in ("tests/embedded_partial_equivalence.bmx", "benchmarks/graphics2d/retained_gauge.bmx",
+                   "tests/sharpmemory_wire_host.bmx"):
         fixture = Path(work) / Path(source).name
-        fixture.write_text((root / source).read_text()
-                           .replace("Import Embedded.", f"Import {prefix}."))
+        code = (root / source).read_text()
+        if "' DRIVER_TYPES" in code:
+            driver = (root / "drivers.mod/displays.mod/sharpmemory.mod/sharpmemory.bmx").read_text()
+            types = driver[driver.index("Type TSharpMemoryConfig"):].removesuffix("?\n")
+            code = code.replace("' DRIVER_TYPES", types)
+        fixture.write_text(code.replace("Import Embedded.", f"Import {prefix}."))
         executable = fixture.with_suffix("")
         subprocess.run([root.parents[1] / "bin/bmk", "makeapp", "-r", "-o", executable, fixture], check=True)
         subprocess.run([executable], check=True)

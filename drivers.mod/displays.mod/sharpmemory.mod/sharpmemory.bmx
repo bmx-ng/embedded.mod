@@ -60,6 +60,7 @@ Type TSharpMemoryDisplay Extends TDisplay
 	Field rowBytes:Int
 	Field maximumBusHz:UInt
 	Field transferBuffer:Byte[]
+	Field dirtyRows:Byte[32]
 	Field initialized:Int
 	Field vcom:Int
 	Field lastVCOM:ULong
@@ -147,13 +148,71 @@ Type TSharpMemoryDisplay Extends TDisplay
 		Local endRow:Int = Int(Min(Long(displayHeight), Long(y) + height))
 		If x >= displayWidth Or Long(x) + width <= 0 Or endRow <= firstRow Then Return DisplayErrorInvalidArgument
 
+		Return PresentRows(pixels + Long(firstRow) * stride, stride, firstRow, endRow - firstRow)
+	End Method
+
+	Method Capabilities:Int() Override
+		Return DisplayCapabilityPartialPresent | DisplayCapabilityLocalPresent
+	End Method
+
+	Method LocalRequiresFullRows:Int() Override
+		Return True
+	End Method
+
+	Method PresentLocalPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, x:Int, y:Int, width:Int, height:Int) Override
+		If format <> DisplayPixelFormatMono1 Then Return DisplayErrorUnsupportedFormat
+		If x <> 0 Or width <> displayWidth Then Return DisplayErrorInvalidArgument
+		Return PresentRows(pixels, stride, y, height)
+	End Method
+
+	Rem
+	bbdoc: Sends complete Mono1 rows from a row-local source, synchronously.
+	about: The first source row maps to firstRow. Each source row must contain
+	the full physical display width. Stride is in bytes.
+	End Rem
+	Method PresentRows:Int(pixels:Byte Ptr, stride:Int, firstRow:Int, rows:Int)
+		If Not initialized Or Not pixels Or stride < rowBytes Or firstRow < 0 Or rows <= 0 Or ..
+				firstRow > displayHeight - rows Then Return DisplayErrorInvalidArgument
+		Return SendRows(pixels, stride, firstRow, rows, False)
+	End Method
+
+	Rem
+	bbdoc: Sends the union of the affected physical rows in one panel transaction.
+	about: Disjoint row runs retain their individual addresses. All regions use
+	the same full-frame source. Scratch storage is fixed and reused on retry.
+	End Rem
+	Method PresentRegions:Int(buffer:TDisplayBuffer, x:Int Ptr, y:Int Ptr, width:Int Ptr, height:Int Ptr, count:Int) Override
+		If Not initialized Or Not buffer Or buffer.Width() < displayWidth Or buffer.Height() < displayHeight Or ..
+				Not x Or Not y Or Not width Or Not height Or count <= 0 Then Return DisplayErrorInvalidArgument
+		If count = 1 Then Return PresentRegion(buffer, x[0], y[0], width[0], height[0])
+		If buffer.Format() <> DisplayPixelFormatMono1 Then Return DisplayErrorUnsupportedFormat
+		If Not buffer.Pixels() Or buffer.Stride() < rowBytes Then Return DisplayErrorInvalidArgument
+		MemClear(Varptr dirtyRows[0], 32)
+		Local firstRow:Int = displayHeight, endRow:Int
+		For Local i:Int = 0 Until count
+			Local top:Int = Max(0, y[i])
+			Local bottom:Int = Int(Min(Long(displayHeight), Long(y[i]) + height[i]))
+			If width[i] <= 0 Or height[i] <= 0 Or x[i] >= displayWidth Or ..
+					Long(x[i]) + width[i] <= 0 Or top >= bottom Then Return DisplayErrorInvalidArgument
+			firstRow = Min(top, firstRow)
+			endRow = Max(bottom, endRow)
+			For Local row:Int = top Until bottom
+				dirtyRows[row Shr 3] :| Byte(1 Shl (row & 7))
+			Next
+		Next
+		Return SendRows(buffer.Pixels() + Long(firstRow) * buffer.Stride(), buffer.Stride(), firstRow, endRow - firstRow, True)
+	End Method
+
+	Private
+	Method SendRows:Int(pixels:Byte Ptr, stride:Int, firstRow:Int, rows:Int, selected:Int)
 		Local nextVCOM:Int = PendingVCOM()
 		Local packet:Byte Ptr = Varptr transferBuffer[0]
 		packet[0] = Byte(WriteRows | nextVCOM)
 		Local count:Int = 1
 		Local success:Int = True
 		BeginTransfer()
-		For Local row:Int = firstRow Until endRow
+		For Local row:Int = firstRow Until firstRow + rows
+			If selected And Not (dirtyRows[row Shr 3] & (1 Shl (row & 7))) Then Continue
 			' Leave room for the final zero byte after the last row.
 			If count + rowBytes + 3 > transferBuffer.length Then
 				success = SPIWriteBlocking(controller, packet, count) = count
@@ -162,7 +221,7 @@ Type TSharpMemoryDisplay Extends TDisplay
 			End If
 			packet[count] = ReverseByte(row + 1)
 			count :+ 1
-			MemCopy(packet + count, pixels + Long(row) * stride, Size_T(rowBytes))
+			MemCopy(packet + count, pixels + Long(row - firstRow) * stride, Size_T(rowBytes))
 			count :+ rowBytes
 			packet[count] = 0
 			count :+ 1

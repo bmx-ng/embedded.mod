@@ -197,7 +197,12 @@ Type TPartial2DRenderer Final
 		Local lastRow:Int = Max(y0, y1)
 		Local columns:Int = Abs(x1 - x0) + 1
 		Local alignment:Int = display.LocalRowAlignment()
-		If alignment > 1 Then
+		Local fullRows:Int = display.LocalRequiresFullRows()
+		If fullRows Then
+			canvas.left = 0
+			columns = display.Width()
+		End If
+		If alignment > 1 Or fullRows Then
 			firstRow :- firstRow Mod alignment
 			lastRow = Min(Long(display.Height()) - 1, Long(lastRow) + alignment - 1 - lastRow Mod alignment)
 			context.PhysicalToScreen(canvas.left, firstRow, x0, y0)

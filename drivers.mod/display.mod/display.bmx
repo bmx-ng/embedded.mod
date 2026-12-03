@@ -911,6 +911,14 @@ Type TDisplay Abstract
 	x:Int, y:Int, width:Int, height:Int) Abstract
 
 	Rem
+	bbdoc: True when a region-local source must include every column of each physical row.
+	about: Partial renderers expand damage before replay so all neighbouring pixels are reconstructed.
+	End Rem
+	Method LocalRequiresFullRows:Int()
+		Return False
+	End Method
+
+	Rem
 	bbdoc: Physical row alignment for region-local presentation.
 	about: Start on a multiple of this many rows. End on a multiple or at the
 	display bottom. Reconstruct the entire aligned region before submission.
