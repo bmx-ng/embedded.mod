@@ -226,6 +226,34 @@ Type TBitmapFont
 	End Method
 
 	Rem
+	bbdoc: Measures the vertical bounds of the glyph bitmaps in unscaled text.
+	param: UTF-8 text, with the same fallback glyphs and line breaks as DrawText.
+	param: Receives the first bitmap row relative to the line top.
+	param: Receives the exclusive bottom row. Both bounds are zero for empty text.
+	End Rem
+	Method TextRowBounds(text:String, top:Int Var, bottom:Int Var)
+		top = 0
+		bottom = 0
+		Local index:Int, lineTop:Int, found:Int
+		While index < text.Length
+			Local code:UInt = FontNextCodePoint(text, index)
+			If code = 13 Then Continue
+			If code = 10 Then
+				lineTop :+ fontLineHeight
+				Continue
+			End If
+			Local glyph:Int = FindGlyph(code, True)
+			If glyph < 0 Then Continue
+			Local h:Int = GlyphByte(glyph, 9)
+			If Not h Or Not GlyphByte(glyph, 8) Then Continue
+			Local endY:Int = lineTop + fontAscent - FontS8(data, GlyphRecordOffset(glyph) + 11)
+			If Not found Or endY - h < top Then top = endY - h
+			If Not found Or endY > bottom Then bottom = endY
+			found = True
+		Wend
+	End Method
+
+	Rem
 	bbdoc: Draws text into a display buffer and returns the final pen x position.
 	param: The destination raster buffer.
 	param: The UTF-8 text to draw.

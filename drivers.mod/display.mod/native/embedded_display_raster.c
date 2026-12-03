@@ -87,13 +87,21 @@ void bmx_embedded_display_fill_mono1(uint8_t *pixels, int32_t stride,
 }
 
 static void bmx_embedded_display_fill_rgb565_pixels(
-        uint16_t *pixels, size_t count, uint16_t color) {
+        uint8_t *bytes, size_t count, uint16_t color) {
     if (!count) return;
     if (color == 0 || color == UINT16_MAX) {
-        memset(pixels, color ? 0xff : 0, count * sizeof(*pixels));
+        memset(bytes, color ? 0xff : 0, count * sizeof(color));
         return;
     }
 
+    if ((uintptr_t)bytes & 1U) {
+        for (size_t i = 0; i < count; ++i) {
+            *bytes++ = (uint8_t)color;
+            *bytes++ = (uint8_t)(color >> 8);
+        }
+        return;
+    }
+    uint16_t *pixels = (uint16_t *)bytes;
     if (((uintptr_t)pixels & 2U) != 0U) {
         *pixels++ = color;
         --count;
@@ -105,24 +113,35 @@ static void bmx_embedded_display_fill_rgb565_pixels(
     if ((count & 1U) != 0U) ((uint16_t *)(wide + pairs))[0] = color;
 }
 
-void bmx_embedded_display_fill_rgb565(uint8_t *pixels, int32_t stride,
-        int32_t buffer_width, int32_t buffer_height, int32_t x, int32_t y,
+enum { RGB565_LE = 2, RGB565_BE = 4 };
+
+static inline int is_rgb565(int32_t format) {
+    return format == RGB565_LE || format == RGB565_BE;
+}
+
+static inline uint16_t packed_rgb565(uint32_t color, int32_t format) {
+    uint16_t value = (uint16_t)((((color >> 19) & 0x1fU) << 11) |
+        (((color >> 10) & 0x3fU) << 5) | ((color >> 3) & 0x1fU));
+    return format == RGB565_BE ? (uint16_t)((value >> 8) | (value << 8)) : value;
+}
+
+void bmx_embedded_display_fill_ordered_rgb565(uint8_t *pixels, int32_t stride,
+        int32_t buffer_width, int32_t buffer_height, int32_t format, int32_t x, int32_t y,
         int32_t width, int32_t height, uint32_t color) {
     if (!pixels || stride <= 0 || buffer_width <= 0 || buffer_height <= 0 ||
             x < 0 || y < 0 || width <= 0 || height <= 0) return;
-    if (bmx_embedded_display_fill_rgb565_accelerator &&
+    if (format == RGB565_LE && bmx_embedded_display_fill_rgb565_accelerator &&
             bmx_embedded_display_fill_rgb565_accelerator(pixels, stride,
                 buffer_width, buffer_height, x, y, width, height, color)) return;
-    const uint16_t rgb565 = (uint16_t)((((color >> 19) & 0x1fU) << 11) |
-        (((color >> 10) & 0x3fU) << 5) | ((color >> 3) & 0x1fU));
+    const uint16_t rgb565 = packed_rgb565(color, format);
     uint8_t *row = pixels + (size_t)y * (size_t)stride + (size_t)x * 2U;
     if (x == 0 && (size_t)width * 2U == (size_t)stride) {
-        bmx_embedded_display_fill_rgb565_pixels((uint16_t *)row,
+        bmx_embedded_display_fill_rgb565_pixels(row,
             (size_t)width * (size_t)height, rgb565);
         return;
     }
     for (int32_t line = 0; line < height; ++line) {
-        bmx_embedded_display_fill_rgb565_pixels((uint16_t *)row, (size_t)width, rgb565);
+        bmx_embedded_display_fill_rgb565_pixels(row, (size_t)width, rgb565);
         row += stride;
     }
 }
@@ -132,7 +151,7 @@ void bmx_embedded_display_draw_rect(uint8_t *pixels, int32_t stride,
         int32_t x, int32_t y, int32_t width, int32_t height,
         uint32_t color) {
     if (!pixels || stride <= 0 || buffer_width <= 0 || buffer_height <= 0 ||
-            format < 1 || format > 3 || width <= 0 || height <= 0) return;
+            format < 1 || format > RGB565_BE || width <= 0 || height <= 0) return;
 
     const int32_t right = x + width - 1;
     const int32_t bottom = y + height - 1;
@@ -145,9 +164,9 @@ void bmx_embedded_display_draw_rect(uint8_t *pixels, int32_t stride,
             if (format == 1) {
                 bmx_embedded_display_fill_mono1(pixels, stride, buffer_width,
                     buffer_height, span_x, y, span_right - span_x + 1, 1, color);
-            } else if (format == 2) {
-                bmx_embedded_display_fill_rgb565(pixels, stride, buffer_width,
-                    buffer_height, span_x, y, span_right - span_x + 1, 1, color);
+            } else if (is_rgb565(format)) {
+                bmx_embedded_display_fill_ordered_rgb565(pixels, stride, buffer_width,
+                    buffer_height, format, span_x, y, span_right - span_x + 1, 1, color);
             } else {
                 const uint8_t red = (uint8_t)(color >> 16);
                 const uint8_t green = (uint8_t)(color >> 8);
@@ -165,9 +184,9 @@ void bmx_embedded_display_draw_rect(uint8_t *pixels, int32_t stride,
             if (format == 1) {
                 bmx_embedded_display_fill_mono1(pixels, stride, buffer_width,
                     buffer_height, span_x, bottom, span_right - span_x + 1, 1, color);
-            } else if (format == 2) {
-                bmx_embedded_display_fill_rgb565(pixels, stride, buffer_width,
-                    buffer_height, span_x, bottom, span_right - span_x + 1, 1, color);
+            } else if (is_rgb565(format)) {
+                bmx_embedded_display_fill_ordered_rgb565(pixels, stride, buffer_width,
+                    buffer_height, format, span_x, bottom, span_right - span_x + 1, 1, color);
             } else {
                 const uint8_t red = (uint8_t)(color >> 16);
                 const uint8_t green = (uint8_t)(color >> 8);
@@ -188,8 +207,7 @@ void bmx_embedded_display_draw_rect(uint8_t *pixels, int32_t stride,
     if (span_y < 0) span_y = 0;
     if (span_bottom >= buffer_height) span_bottom = buffer_height - 1;
     if (span_y > span_bottom) return;
-    const uint16_t rgb565 = (uint16_t)((((color >> 19) & 0x1fU) << 11) |
-        (((color >> 10) & 0x3fU) << 5) | ((color >> 3) & 0x1fU));
+    const uint16_t rgb565 = packed_rgb565(color, format);
     const uint8_t mono_mask_left = (uint8_t)(0x80U >> (x & 7));
     const uint8_t mono_mask_right = (uint8_t)(0x80U >> (right & 7));
     for (int32_t row = span_y; row <= span_bottom; ++row) {
@@ -198,7 +216,7 @@ void bmx_embedded_display_draw_rect(uint8_t *pixels, int32_t stride,
             if (format == 1) {
                 if (color) output[x >> 3] |= mono_mask_left;
                 else output[x >> 3] &= (uint8_t)~mono_mask_left;
-            } else if (format == 2) {
+            } else if (is_rgb565(format)) {
                 output += (size_t)x * 2U;
                 output[0] = (uint8_t)rgb565;
                 output[1] = (uint8_t)(rgb565 >> 8);
@@ -214,7 +232,7 @@ void bmx_embedded_display_draw_rect(uint8_t *pixels, int32_t stride,
             if (format == 1) {
                 if (color) output[right >> 3] |= mono_mask_right;
                 else output[right >> 3] &= (uint8_t)~mono_mask_right;
-            } else if (format == 2) {
+            } else if (is_rgb565(format)) {
                 output += (size_t)right * 2U;
                 output[0] = (uint8_t)rgb565;
                 output[1] = (uint8_t)(rgb565 >> 8);
@@ -232,10 +250,9 @@ void bmx_embedded_display_draw_line(uint8_t *pixels, int32_t stride,
         int32_t buffer_width, int32_t buffer_height, int32_t format,
         int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t color) {
     if (!pixels || stride <= 0 || buffer_width <= 0 || buffer_height <= 0 ||
-            format < 1 || format > 3) return;
+            format < 1 || format > RGB565_BE) return;
 
-    const uint16_t rgb565 = (uint16_t)((((color >> 19) & 0x1fU) << 11) |
-        (((color >> 10) & 0x3fU) << 5) | ((color >> 3) & 0x1fU));
+    const uint16_t rgb565 = packed_rgb565(color, format);
     const int32_t dx = x1 >= x0 ? x1 - x0 : x0 - x1;
     const int32_t dy_abs = y1 >= y0 ? y1 - y0 : y0 - y1;
     const int32_t dy = -dy_abs;
@@ -252,7 +269,7 @@ void bmx_embedded_display_draw_line(uint8_t *pixels, int32_t stride,
                 const uint8_t mask = (uint8_t)(0x80U >> (x0 & 7));
                 if (color) *pixel |= mask;
                 else *pixel &= (uint8_t)~mask;
-            } else if (format == 2) {
+            } else if (is_rgb565(format)) {
                 uint8_t *pixel = row + (size_t)x0 * 2U;
                 pixel[0] = (uint8_t)rgb565;
                 pixel[1] = (uint8_t)(rgb565 >> 8);
@@ -285,7 +302,7 @@ static void bmx_embedded_display_write_pixel(uint8_t *pixels, int32_t stride,
         const uint8_t mask = (uint8_t)(0x80U >> (x & 7));
         if (color) *pixel |= mask;
         else *pixel &= (uint8_t)~mask;
-    } else if (format == 2) {
+    } else if (is_rgb565(format)) {
         uint8_t *pixel = row + (size_t)x * 2U;
         pixel[0] = (uint8_t)rgb565;
         pixel[1] = (uint8_t)(rgb565 >> 8);
@@ -316,7 +333,7 @@ static void bmx_embedded_display_draw_clipped_line(uint8_t *pixels,
     const int32_t sx = x0 < x1 ? 1 : -1;
     const int32_t sy = y0 < y1 ? 1 : -1;
     int32_t error = dx + dy;
-    if (format == 2) {
+    if (is_rgb565(format) && (((uintptr_t)pixels | (uintptr_t)stride) & 1U) == 0) {
         for (;;) {
             if (x0 >= clip_x && x0 < clip_x1 &&
                     y0 >= clip_y && y0 < clip_y1) {
@@ -359,14 +376,13 @@ void bmx_embedded_display_draw_polyline(uint8_t *pixels, int32_t stride,
         int32_t offset_x, int32_t offset_y, int32_t clip_x, int32_t clip_y,
         int32_t clip_width, int32_t clip_height, uint32_t color) {
     if (!pixels || stride <= 0 || buffer_width <= 0 || buffer_height <= 0 ||
-            format < 1 || format > 3 || !x || !y || count < 2 || clip_x < 0 ||
+            format < 1 || format > RGB565_BE || !x || !y || count < 2 || clip_x < 0 ||
             clip_y < 0 || clip_width <= 0 || clip_height <= 0 ||
             clip_x + clip_width > buffer_width ||
             clip_y + clip_height > buffer_height) return;
     const int32_t clip_x1 = clip_x + clip_width;
     const int32_t clip_y1 = clip_y + clip_height;
-    const uint16_t rgb565 = (uint16_t)((((color >> 19) & 0x1fU) << 11) |
-        (((color >> 10) & 0x3fU) << 5) | ((color >> 3) & 0x1fU));
+    const uint16_t rgb565 = packed_rgb565(color, format);
     for (int32_t index = 1; index < count; ++index) {
         bmx_embedded_display_draw_clipped_line(pixels, stride, format,
             x[index - 1] + offset_x, y[index - 1] + offset_y,
@@ -381,15 +397,14 @@ void bmx_embedded_display_draw_circle(uint8_t *pixels, int32_t stride,
         int32_t clip_x, int32_t clip_y, int32_t clip_width,
         int32_t clip_height, uint32_t color) {
     if (!pixels || stride <= 0 || buffer_width <= 0 || buffer_height <= 0 ||
-            format < 1 || format > 3 || radius < 0 || clip_x < 0 ||
+            format < 1 || format > RGB565_BE || radius < 0 || clip_x < 0 ||
             clip_y < 0 || clip_width <= 0 || clip_height <= 0 ||
             clip_x + clip_width > buffer_width ||
             clip_y + clip_height > buffer_height) return;
 
     const int32_t clip_x1 = clip_x + clip_width;
     const int32_t clip_y1 = clip_y + clip_height;
-    const uint16_t rgb565 = (uint16_t)((((color >> 19) & 0x1fU) << 11) |
-        (((color >> 10) & 0x3fU) << 5) | ((color >> 3) & 0x1fU));
+    const uint16_t rgb565 = packed_rgb565(color, format);
     int32_t x = radius;
     int32_t y = 0;
     int32_t error = 1 - radius;
@@ -441,9 +456,9 @@ static void bmx_embedded_display_fill_clipped_span(uint8_t *pixels,
     if (format == 1) {
         bmx_embedded_display_fill_mono1(pixels, stride, buffer_width,
             buffer_height, x0, y, width, 1, color);
-    } else if (format == 2) {
-        bmx_embedded_display_fill_rgb565(pixels, stride, buffer_width,
-            buffer_height, x0, y, width, 1, color);
+    } else if (is_rgb565(format)) {
+        bmx_embedded_display_fill_ordered_rgb565(pixels, stride, buffer_width,
+            buffer_height, format, x0, y, width, 1, color);
     } else {
         const uint16_t unused_rgb565 = 0;
         for (int32_t x = x0; x <= x1; ++x) {
@@ -459,7 +474,7 @@ void bmx_embedded_display_fill_circle(uint8_t *pixels, int32_t stride,
         int32_t clip_x, int32_t clip_y, int32_t clip_width,
         int32_t clip_height, uint32_t color) {
     if (!pixels || stride <= 0 || buffer_width <= 0 || buffer_height <= 0 ||
-            format < 1 || format > 3 || radius < 0 || clip_x < 0 ||
+            format < 1 || format > RGB565_BE || radius < 0 || clip_x < 0 ||
             clip_y < 0 || clip_width <= 0 || clip_height <= 0 ||
             clip_x + clip_width > buffer_width ||
             clip_y + clip_height > buffer_height) return;
@@ -489,7 +504,7 @@ void bmx_embedded_display_draw_round_rect(uint8_t *pixels, int32_t stride,
         int32_t clip_x, int32_t clip_y, int32_t clip_width,
         int32_t clip_height, uint32_t color) {
     if (!pixels || stride <= 0 || buffer_width <= 0 || buffer_height <= 0 ||
-            format < 1 || format > 3 || width <= 0 || height <= 0 ||
+            format < 1 || format > RGB565_BE || width <= 0 || height <= 0 ||
             radius < 0 || clip_x < 0 || clip_y < 0 || clip_width <= 0 ||
             clip_height <= 0 || clip_x + clip_width > buffer_width ||
             clip_y + clip_height > buffer_height) return;
@@ -499,8 +514,7 @@ void bmx_embedded_display_draw_round_rect(uint8_t *pixels, int32_t stride,
     if (radius > maximum_radius) radius = maximum_radius;
     const int32_t clip_x1 = clip_x + clip_width;
     const int32_t clip_y1 = clip_y + clip_height;
-    const uint16_t rgb565 = (uint16_t)((((color >> 19) & 0x1fU) << 11) |
-        (((color >> 10) & 0x3fU) << 5) | ((color >> 3) & 0x1fU));
+    const uint16_t rgb565 = packed_rgb565(color, format);
     if (radius == 0) {
         bmx_embedded_display_draw_clipped_line(pixels, stride, format,
             x, y, x + width - 1, y, clip_x, clip_y, clip_x1, clip_y1,
@@ -578,7 +592,7 @@ void bmx_embedded_display_fill_round_rect(uint8_t *pixels, int32_t stride,
         int32_t clip_x, int32_t clip_y, int32_t clip_width,
         int32_t clip_height, uint32_t color) {
     if (!pixels || stride <= 0 || buffer_width <= 0 || buffer_height <= 0 ||
-            format < 1 || format > 3 || width <= 0 || height <= 0 ||
+            format < 1 || format > RGB565_BE || width <= 0 || height <= 0 ||
             radius < 0 || clip_x < 0 || clip_y < 0 || clip_width <= 0 ||
             clip_height <= 0 || clip_x + clip_width > buffer_width ||
             clip_y + clip_height > buffer_height) return;
@@ -619,9 +633,9 @@ void bmx_embedded_display_fill_round_rect(uint8_t *pixels, int32_t stride,
             bmx_embedded_display_fill_mono1(pixels, stride, buffer_width,
                 buffer_height, middle_x, middle_y, middle_x1 - middle_x,
                 middle_y1 - middle_y, color);
-        } else if (format == 2) {
-            bmx_embedded_display_fill_rgb565(pixels, stride, buffer_width,
-                buffer_height, middle_x, middle_y, middle_x1 - middle_x,
+        } else if (is_rgb565(format)) {
+            bmx_embedded_display_fill_ordered_rgb565(pixels, stride, buffer_width,
+                buffer_height, format, middle_x, middle_y, middle_x1 - middle_x,
                 middle_y1 - middle_y, color);
         } else {
             for (int32_t row = middle_y; row < middle_y1; ++row) {
@@ -634,14 +648,40 @@ void bmx_embedded_display_fill_round_rect(uint8_t *pixels, int32_t stride,
     }
 }
 
-void bmx_embedded_display_draw_arc(uint8_t *pixels, int32_t stride,
+static int32_t arc_offset(double direction, int32_t radius) {
+    const double value = direction * (double)radius;
+    return (int32_t)(value >= 0.0 ? value + 0.5 : value - 0.5);
+}
+
+static uint32_t pack_arc_point(int32_t x, int32_t y) {
+    return (uint32_t)(uint16_t)x | ((uint32_t)(uint16_t)y << 16);
+}
+
+static void draw_arc_vertices(uint8_t *pixels, int32_t stride, int32_t format,
+        int32_t center_x, int32_t center_y, const uint32_t *row, int32_t segments,
+        int32_t width, int32_t clip_x, int32_t clip_y, int32_t clip_x1,
+        int32_t clip_y1, uint32_t color, uint16_t rgb565) {
+    for (int32_t segment = 0; segment < segments; ++segment, row += width) {
+        for (int32_t ring = 0; ring < width; ++ring) {
+            const uint32_t a = row[ring], b = row[width + ring];
+            const int32_t x0 = center_x + (int16_t)a, x1 = center_x + (int16_t)b;
+            const int32_t y0 = center_y + (int16_t)(a >> 16), y1 = center_y + (int16_t)(b >> 16);
+            if ((y0 < clip_y && y1 < clip_y) || (y0 >= clip_y1 && y1 >= clip_y1) ||
+                (x0 < clip_x && x1 < clip_x) || (x0 >= clip_x1 && x1 >= clip_x1)) continue;
+            bmx_embedded_display_draw_clipped_line(pixels, stride, format, x0, y0, x1, y1,
+                clip_x, clip_y, clip_x1, clip_y1, color, rgb565);
+        }
+    }
+}
+
+void bmx_embedded_display_draw_arc_with_cache(uint8_t *pixels, int32_t stride,
         int32_t buffer_width, int32_t buffer_height, int32_t format,
         int32_t center_x, int32_t center_y, int32_t radius,
         int32_t start_degrees, int32_t sweep_degrees, int32_t line_width,
         int32_t clip_x, int32_t clip_y, int32_t clip_width,
-        int32_t clip_height, uint32_t color) {
+        int32_t clip_height, uint32_t color, uint32_t *cache, int32_t cache_words) {
     if (!pixels || stride <= 0 || buffer_width <= 0 || buffer_height <= 0 ||
-            format < 1 || format > 3 || radius <= 0 || sweep_degrees == 0 ||
+            format < 1 || format > RGB565_BE || radius <= 0 || sweep_degrees == 0 ||
             line_width <= 0 || clip_x < 0 || clip_y < 0 || clip_width <= 0 ||
             clip_height <= 0 || clip_x + clip_width > buffer_width ||
             clip_y + clip_height > buffer_height) return;
@@ -649,11 +689,40 @@ void bmx_embedded_display_draw_arc(uint8_t *pixels, int32_t stride,
 
     const int32_t clip_x1 = clip_x + clip_width;
     const int32_t clip_y1 = clip_y + clip_height;
-    const uint16_t rgb565 = (uint16_t)((((color >> 19) & 0x1fU) << 11) |
-        (((color >> 10) & 0x3fU) << 5) | ((color >> 3) & 0x1fU));
-    const int32_t absolute_sweep = sweep_degrees < 0 ? -sweep_degrees : sweep_degrees;
+    const uint16_t rgb565 = packed_rgb565(color, format);
+    const uint32_t absolute_sweep = sweep_degrees < 0 ? 0u - (uint32_t)sweep_degrees : (uint32_t)sweep_degrees;
     const int32_t segment_count = absolute_sweep / 5 > 0 ? absolute_sweep / 5 : 1;
     const double degrees_to_radians = 0.01745329251994329576923690768489;
+
+    /* One replacement index, then two equal slots. Each slot contains four
+       key words followed by (segments + 1) rows of packed signed x/y pairs.
+       Slots belong to the backing raster; no retained pixel or native pointer. */
+    uint32_t *vertices = NULL;
+    if (cache && cache_words >= 13 && radius <= INT16_MAX) {
+        const int32_t slot_words = (cache_words - 1) / 2;
+        if (line_width <= (slot_words - 4) / (segment_count + 1)) {
+            const int recent = (int)(cache[0] & 1u);
+            for (int i = 0; i < 2; ++i) {
+                const int index = recent ^ i;
+                uint32_t *slot = cache + 1 + index * slot_words;
+                if (slot[0] == (uint32_t)radius && slot[1] == (uint32_t)start_degrees &&
+                        slot[2] == (uint32_t)sweep_degrees && slot[3] == (uint32_t)line_width) {
+                    cache[0] = (uint32_t)index;
+                    draw_arc_vertices(pixels, stride, format, center_x, center_y, slot + 4,
+                        segment_count, line_width, clip_x, clip_y, clip_x1, clip_y1, color, rgb565);
+                    return;
+                }
+            }
+            const int index = recent ^ 1;
+            uint32_t *slot = cache + 1 + index * slot_words;
+            slot[0] = (uint32_t)radius;
+            slot[1] = (uint32_t)start_degrees;
+            slot[2] = (uint32_t)sweep_degrees;
+            slot[3] = (uint32_t)line_width;
+            cache[0] = (uint32_t)index;
+            vertices = slot + 4;
+        }
+    }
 
     double angle = (double)start_degrees * degrees_to_radians;
     double previous_cosine = cos(angle);
@@ -665,25 +734,24 @@ void bmx_embedded_display_draw_arc(uint8_t *pixels, int32_t stride,
         const double sine = sin(angle);
         for (int32_t ring = 0; ring < line_width; ++ring) {
             const int32_t ring_radius = radius - ring;
-            double value = previous_cosine * (double)ring_radius;
-            const int32_t previous_x = center_x +
-                (int32_t)(value >= 0.0 ? value + 0.5 : value - 0.5);
-            value = previous_sine * (double)ring_radius;
-            const int32_t previous_y = center_y +
-                (int32_t)(value >= 0.0 ? value + 0.5 : value - 0.5);
-            value = cosine * (double)ring_radius;
-            const int32_t x = center_x +
-                (int32_t)(value >= 0.0 ? value + 0.5 : value - 0.5);
-            value = sine * (double)ring_radius;
-            const int32_t y = center_y +
-                (int32_t)(value >= 0.0 ? value + 0.5 : value - 0.5);
-            bmx_embedded_display_draw_clipped_line(pixels, stride, format,
-                previous_x, previous_y, x, y, clip_x, clip_y, clip_x1,
-                clip_y1, color, rgb565);
+            const int32_t x = arc_offset(cosine, ring_radius);
+            const int32_t y = arc_offset(sine, ring_radius);
+            if (vertices) {
+                if (segment == 1) vertices[ring] = pack_arc_point(
+                    arc_offset(previous_cosine, ring_radius), arc_offset(previous_sine, ring_radius));
+                vertices[segment * line_width + ring] = pack_arc_point(x, y);
+            } else {
+                bmx_embedded_display_draw_clipped_line(pixels, stride, format,
+                    center_x + arc_offset(previous_cosine, ring_radius),
+                    center_y + arc_offset(previous_sine, ring_radius),
+                    center_x + x, center_y + y, clip_x, clip_y, clip_x1, clip_y1, color, rgb565);
+            }
         }
         previous_cosine = cosine;
         previous_sine = sine;
     }
+    if (vertices) draw_arc_vertices(pixels, stride, format, center_x, center_y, vertices,
+        segment_count, line_width, clip_x, clip_y, clip_x1, clip_y1, color, rgb565);
 }
 
 void bmx_embedded_display_draw_mono1_mask(uint8_t *pixels, int32_t stride,
@@ -693,7 +761,7 @@ void bmx_embedded_display_draw_mono1_mask(uint8_t *pixels, int32_t stride,
         int32_t clip_x, int32_t clip_y, int32_t clip_width,
         int32_t clip_height, uint32_t color) {
     if (!pixels || !mask || stride <= 0 || buffer_width <= 0 ||
-            buffer_height <= 0 || format < 1 || format > 3 ||
+            buffer_height <= 0 || format < 1 || format > RGB565_BE ||
             mask_width <= 0 || mask_height <= 0 ||
             mask_stride < (mask_width + 7) / 8 || scale <= 0 ||
             clip_x < 0 || clip_y < 0 || clip_width <= 0 || clip_height <= 0 ||
@@ -702,13 +770,12 @@ void bmx_embedded_display_draw_mono1_mask(uint8_t *pixels, int32_t stride,
 
     const int32_t clip_x1 = clip_x + clip_width;
     const int32_t clip_y1 = clip_y + clip_height;
-    const uint16_t rgb565 = (uint16_t)((((color >> 19) & 0x1fU) << 11) |
-        (((color >> 10) & 0x3fU) << 5) | ((color >> 3) & 0x1fU));
+    const uint16_t rgb565 = packed_rgb565(color, format);
 
     /* Small bitmap fonts overwhelmingly use an unscaled RGB565 mask. Keep
        that hot path free of run detection, generic scale loops, and per-pixel
        format tests. */
-    if (format == 2 && scale == 1) {
+    if (is_rgb565(format) && scale == 1) {
         int32_t first_column = clip_x - x;
         int32_t last_column = clip_x1 - x;
         if (first_column < 0) first_column = 0;
@@ -735,7 +802,7 @@ void bmx_embedded_display_draw_mono1_mask(uint8_t *pixels, int32_t stride,
 
     /* Convert scaled RGB565 mask rows into horizontal runs so enlarged glyphs
        use wide fills instead of the generic per-destination-pixel path. */
-    if (format == 2) {
+    if (is_rgb565(format)) {
         for (int32_t row = 0; row < mask_height; ++row) {
             const int32_t output_y = y + row * scale;
             if (output_y >= clip_y1 || output_y + scale <= clip_y) continue;
@@ -759,7 +826,7 @@ void bmx_embedded_display_draw_mono1_mask(uint8_t *pixels, int32_t stride,
                 for (int32_t py = first_y; py < last_y; ++py) {
                     uint8_t *output = pixels + (size_t)py * (size_t)stride +
                         (size_t)first_x * 2U;
-                    bmx_embedded_display_fill_rgb565_pixels((uint16_t *)output,
+                    bmx_embedded_display_fill_rgb565_pixels(output,
                         (size_t)(last_x - first_x), rgb565);
                 }
             }

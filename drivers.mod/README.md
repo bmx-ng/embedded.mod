@@ -532,6 +532,12 @@ The four Pico data pins must be consecutive.
 | CS | GPIO22 | GP15 |
 | RST | GPIO20 | GP20 |
 
+The [Baguette S3 diagnostic](../tests/hardware/display/st77916_baguette_s3.bmx)
+uses GPIO12 for SCL, GPIO13/14/16/17 for IO0/1/2/3 respectively, GPIO15 for
+CS and GPIO18 for RST. With the HD18004C18 panel at 4 MHz, five-row local
+buffers produced visible red, green, blue and white bands and repeated RGB565
+GRAM readback passes. BL was left unconnected on the tested module.
+
 Power and backlight wiring depend on the module. TE is optional and the
 current presentation path does not wait for it.
 
@@ -750,7 +756,16 @@ before creating the display to align the image with the label.
 with an LS027B7DH01 panel. It is a reflective black-on-grey LCD, with a
 12,000-byte Mono1 framebuffer. The panel retains its pixel data as long as
 it is powered. The SPI protocol can replace individual rows, so a dirty
-region sends the complete framebuffer rows that intersect it.
+region sends the complete framebuffer rows that intersect it. Submitting
+regions together with `PresentRegions()` sends each affected row once under one
+chip-select assertion. This also applies to Graphics2D's `PresentDirty()`.
+
+A partial Graphics2D or UI context can instead reconstruct complete rows in a
+reusable Mono1 strip. For example, `TPartial2DRenderer.Create(display, 12)`
+uses 600 bytes for drawing on this panel. Both paths use the driver's 1,024-byte
+transfer buffer. The driver accepts synchronous row-local submissions only
+at x=0 and the full physical width. The partial renderer automatically expands
+logical damage to satisfy this requirement after mapping display orientation.
 
 Use `Embedded.Drivers.Displays.SharpMemory` with an initialized SPI
 controller at 1 MHz. The driver uses mode 0 and drives CS active high.
