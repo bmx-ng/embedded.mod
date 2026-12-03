@@ -1,0 +1,17 @@
+Adafruit SHARP Memory LCD 400x240 on ESP32-P4-NANO, SPI 1000000 Hz
+SHARP,mode=0,verify=1,hz=1000000,frames=32,total_us=3242232,present_us=3207432,wire_bytes=399424,allocations=0
+SHARP,mode=0,verify=0,hz=1000000,frames=32,total_us=3242140,present_us=3207433,wire_bytes=399424,allocations=0
+SHARP,mode=1,verify=1,hz=1000000,frames=32,total_us=381113,present_us=373628,wire_bytes=46304,allocations=0
+SHARP,mode=1,verify=0,hz=1000000,frames=32,total_us=381027,present_us=373582,wire_bytes=46304,allocations=0
+SHARP,mode=2,verify=1,hz=1000000,frames=32,total_us=193100,present_us=186866,wire_bytes=23152,allocations=0
+SHARP,mode=2,verify=0,hz=1000000,frames=32,total_us=193046,present_us=186832,wire_bytes=23152,allocations=0
+SHARP,mode=3,verify=1,hz=1000000,frames=32,total_us=224508,present_us=188687,wire_bytes=23220,allocations=0
+SHARP,mode=3,verify=0,hz=1000000,frames=32,total_us=223317,present_us=188642,wire_bytes=23220,allocations=0
+SHARP,mode=4,verify=1,hz=1000000,frames=32,total_us=194817,present_us=187347,wire_bytes=23152,allocations=0
+SHARP,mode=4,verify=0,hz=1000000,frames=32,total_us=194748,present_us=187279,wire_bytes=23152,allocations=0
+SHARP,mode=0,verify=0,hz=2000000,frames=32,total_us=1643737,present_us=1609000,wire_bytes=399424,allocations=0
+SHARP,mode=1,verify=0,hz=2000000,frames=32,total_us=195746,present_us=188290,wire_bytes=46304,allocations=0
+SHARP,mode=2,verify=0,hz=2000000,frames=32,total_us=100387,present_us=94178,wire_bytes=23152,allocations=0
+SHARP,mode=3,verify=0,hz=2000000,frames=32,total_us=130385,present_us=95703,wire_bytes=23220,allocations=0
+SHARP,mode=4,verify=0,hz=2000000,frames=32,total_us=102093,present_us=94630,wire_bytes=23152,allocations=0
+SHARP,done

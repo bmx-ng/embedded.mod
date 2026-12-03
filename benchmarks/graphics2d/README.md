@@ -922,3 +922,31 @@ includes the list, slot array and preallocated commands. Raster buffers and
 referenced assets are separate. All four timed loops allocated zero managed
 bytes. Desktop timing uses a millisecond clock over the entire loop.
 [Captured results](results/retained_gauge_macos_arm64_2026-11-29.log).
+
+### Sharp Memory LCD on ESP32-P4-NANO
+
+Two 16×12 game pieces move across a static retained star field. Each frame
+repairs the old and new positions, including a vertical wrap every 16 frames.
+All figures are means over 32 updates. Update time includes rendering and
+synchronous presentation and excludes the idle yield. Bytes are calculated
+from the driver protocol (52 per row plus two per transaction).
+
+| Update method | Wire bytes/update | 1 MHz ms | 2 MHz ms |
+| --- | ---: | ---: | ---: |
+| Full repaint and transfer | 12,482.0 | 101.32 | 51.37 |
+| Separate dirty rectangles (previous default behaviour) | 1,447.0 | 11.91 | 6.12 |
+| Batched dirty rectangles | 723.5 | 6.09 | 3.19 |
+| One full-width dirty band | 723.5 | 6.03 | 3.14 |
+| Dirty band through 12-row strips | 725.6 | 6.98 | 4.07 |
+
+All timed loops reported zero managed allocations. The separate verification
+pass at 1 MHz compared 160 game frames byte-for-byte to independent full
+repaints; the strip check assembled the submitted source rows in SRAM.
+The LCD is write-only. Host packet tests check addressing, disjoint and
+overlapping damage, clipped edges, packet splits, payloads, VCOM, retry
+and padded local strides. The benchmark leaves the animation running.
+
+One full Mono1 raster costs 12,000 bytes. A single 12-row strip needs 600
+bytes; both use the 1,024-byte packet buffer and the driver has a 32-byte
+row mask. The benchmark holds additional full rasters for comparisons.
+[Board capture](results/esp32_p4_nano_sharp_400x240_2026-12-03.log).
