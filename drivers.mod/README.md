@@ -55,6 +55,7 @@ see [AiP31068L character LCDs](#aip31068l-character-lcds).
 | [`Embedded.Drivers.Displays.SSD1315`](#ssd1315-spi-monochrome-displays) | SPI | Mono1 | Waveshare 0.96-inch 128x64 OLED preset |
 | [`Embedded.Drivers.Displays.SSD1327`](#ssd1327-spi-greyscale-displays) | SPI | RGB888 | Waveshare 1.32-inch 128x96 OLED preset |
 | [`Embedded.Drivers.Displays.SH1107`](#sh1107-spi-monochrome-displays) | SPI | Mono1 | Configurable window and 128x128 preset |
+| [`Embedded.Drivers.Displays.SharpMemory`](#sharp-memory-spi-monochrome-lcds) | SPI | Mono1 | Adafruit 2.7-inch 400x240 breakout preset |
 | [`Embedded.Drivers.Displays.CH1116`](#ch1116-spi-monochrome-oleds) | SPI | Mono1 | 128x64 preset |
 | [`Embedded.Drivers.Displays.ST7565`](#st7565-and-st7565r-spi-monochrome-lcds) | SPI | Mono1 | Configurable window and GMG12864-06D 128x64 preset |
 | [`Embedded.Drivers.Displays.ST7567A`](#st7567a-spi-monochrome-lcds) | SPI | Mono1 | Configurable window and GM12864-01A 128x64 preset |
@@ -741,6 +742,42 @@ The diagnostic completed its refresh and entered deep sleep after
 22.6 seconds. At orientation zero the image is upside down relative
 to the board's printed label. Set `config.orientation = DisplayOrientation180`
 before creating the display to align the image with the label.
+
+### SHARP Memory SPI monochrome LCDs
+
+`TSharpMemoryConfig.Adafruit400x240()` describes the
+[Adafruit 2.7-inch 400x240 SHARP Memory Display breakout (4694)](https://www.adafruit.com/product/4694)
+with an LS027B7DH01 panel. It is a reflective black-on-grey LCD, with a
+12,000-byte Mono1 framebuffer. The panel retains its pixel data as long as
+it is powered. The SPI protocol can replace individual rows, so a dirty
+region sends the complete framebuffer rows that intersect it.
+
+Use `Embedded.Drivers.Displays.SharpMemory` with an initialized SPI
+controller at 1 MHz. The driver uses mode 0 and drives CS active high.
+The panel's serial VCOM bit changes every 500 ms when a presentation or
+`ServiceVCOM()` is due. While the panel is powered, call `ServiceVCOM()`
+at least every 100 ms when updates are idle. This keeps the polarity
+alternating without redrawing the image. Keep the breakout in its default
+serial inversion mode, with EXTMODE and EXTCOMIN unwired. DISP stays high
+on the breakout and `SetEnabled` returns false.
+
+The [static diagnostic](../tests/hardware/display/sharpmemory_p4_nano_bringup.bmx)
+and [Graphics2D animation](../tests/hardware/display/sharpmemory_graphics2d_demo.bmx)
+use this Waveshare ESP32-P4-NANO P1 wiring:
+
+| Adafruit breakout | Nano signal | P1 pin |
+| --- | --- | --- |
+| VIN | 3V3 | 1 |
+| GND | GND | 6 |
+| CLK | GPIO20 (SPI clock) | 13 |
+| DI | GPIO21 (SPI transmit) | 15 |
+| CS | GPIO22 (active high) | 16 |
+
+GPIO23 is reserved for SPI receive and left unwired. Build either example
+with `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano <fixture.bmx>`.
+Check the upright TOP marker, two complete borders, clipped edge marks,
+and alternating one-pixel lines in the static diagnostic. The animation
+moves a ball inside a stationary frame using dirty-row updates.
 
 ### AiP31068L character LCDs
 
