@@ -788,11 +788,13 @@ GPIO23 is reserved for SPI receive and left unwired. Build either fixture
 with `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano <fixture.bmx>`.
 The static pattern shows one digit per tile, a short top-left mark, and
 an underline across the strip. The animation moves a square across the
-tile seams inside a fixed frame.
+tile seams inside a fixed frame, with one vertical step for every three
+horizontal steps.
 
-The static pattern was visually verified on the four-tile 32x8 strip
-with the ESP32-P4-NANO at 250 kHz. During that bench check, the strip was
-powered by the Nano's 3.3 V pin and connected directly to its GPIOs.
+The static pattern and horizontal animation were visually verified on
+the four-tile 32x8 strip with the ESP32-P4-NANO at 250 kHz. During that
+bench check, the Nano's 3.3 V pin powered the strip and the GPIOs
+connected directly to its inputs.
 That supply is below the MAX7219's rated range. Use the 5 V supply and
 level shifting above for a configuration within the datasheet limits.
 

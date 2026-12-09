@@ -9,14 +9,27 @@ OpenMAX7219Strip()
 SetClsColor(0, 0, 0)
 SetColor(255, 255, 255)
 
+Const SquareSize:Int = 2
+Const VerticalStepFrames:Int = 3
+Local rightEdge:Int = GraphicsWidth() - SquareSize - 1
+Local bottomEdge:Int = GraphicsHeight() - SquareSize - 1
 Local x:Int = 2
-Local direction:Int = 1
+Local y:Int = 3
+Local dx:Int = 1
+Local dy:Int = 1
+Local verticalFrames:Int
 While True
 	Cls()
 	DrawRect(0, 0, GraphicsWidth(), GraphicsHeight())
-	FillRect(x, 3, 2, 2)
+	FillRect(x, y, SquareSize, SquareSize)
 	If Present() <= 0 Then RuntimeError "MAX7219 animation presentation failed"
-	x :+ direction
-	If x = 1 Or x = GraphicsWidth() - 3 Then direction = -direction
+	x :+ dx
+	If x = 1 Or x = rightEdge Then dx = -dx
+	verticalFrames :+ 1
+	If verticalFrames = VerticalStepFrames Then
+		verticalFrames = 0
+		y :+ dy
+		If y = 1 Or y = bottomEdge Then dy = -dy
+	End If
 	SleepMilliseconds(35)
 Wend
