@@ -767,7 +767,10 @@ presentation.
 
 The [static diagnostic](../tests/hardware/display/max7219_p4_nano_bringup.bmx)
 and [Graphics2D animation](../tests/hardware/display/max7219_graphics2d_demo.bmx)
-use the ESP32-P4-NANO at 1 MHz SPI. Power the matrix from a regulated
+use the ESP32-P4-NANO at 250 kHz SPI. With the tested 32x8 strip upright,
+DIN enters the rightmost tile. The fixture maps the electrical chain
+right to left, keeping the default digit and segment wiring per tile.
+Power the matrix from a regulated
 5 V supply sized for the modules and tie its ground to the Nano ground.
 A 5 V-powered 74AHCT125 or equivalent shifts all three signals, as the
 [MAX7219 datasheet](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX7219-MAX7221.pdf)
