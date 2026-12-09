@@ -56,6 +56,7 @@ see [AiP31068L character LCDs](#aip31068l-character-lcds).
 | [`Embedded.Drivers.Displays.SSD1327`](#ssd1327-spi-greyscale-displays) | SPI | RGB888 | Waveshare 1.32-inch 128x96 OLED preset |
 | [`Embedded.Drivers.Displays.SH1107`](#sh1107-spi-monochrome-displays) | SPI | Mono1 | Configurable window and 128x128 preset |
 | [`Embedded.Drivers.Displays.SharpMemory`](#sharp-memory-spi-monochrome-lcds) | SPI | Mono1 | Adafruit 2.7-inch 400x240 breakout preset |
+| [`Embedded.Drivers.Displays.MAX7219`](#max7219-spi-led-matrices) | SPI | Mono1 | Configurable grids of chained 8x8 LED tiles |
 | [`Embedded.Drivers.Displays.CH1116`](#ch1116-spi-monochrome-oleds) | SPI | Mono1 | 128x64 preset |
 | [`Embedded.Drivers.Displays.ST7565`](#st7565-and-st7565r-spi-monochrome-lcds) | SPI | Mono1 | Configurable window and GMG12864-06D 128x64 preset |
 | [`Embedded.Drivers.Displays.ST7567A`](#st7567a-spi-monochrome-lcds) | SPI | Mono1 | Configurable window and GM12864-01A 128x64 preset |
@@ -748,6 +749,43 @@ The diagnostic completed its refresh and entered deep sleep after
 22.6 seconds. At orientation zero the image is upside down relative
 to the board's printed label. Set `config.orientation = DisplayOrientation180`
 before creating the display to align the image with the label.
+
+### MAX7219 SPI LED matrices
+
+Each MAX7219 drives one 8x8 LED tile. `TMAX7219Config.Grid(4, 1)`
+creates a 32x8 strip. For a different panel use the number of tile
+columns and rows, so `Grid(8, 2)` describes a 64x16 matrix. The
+`tiles` array follows the electrical chain from DIN outward. Each tile
+has its own raster column, row, axis swap, and digit and segment reversal
+settings, so a serpentine layout or a tile rotated on the PCB can be
+mapped without changing the driver.
+
+Use a Mono1 framebuffer with Graphics2D. `SetIntensity(0..15)` controls
+brightness across the chain. The fixtures start at intensity 0, the
+lowest lit setting. The chip scans the LEDs continuously after each
+presentation.
+
+The [static diagnostic](../tests/hardware/display/max7219_p4_nano_bringup.bmx)
+and [Graphics2D animation](../tests/hardware/display/max7219_graphics2d_demo.bmx)
+use the ESP32-P4-NANO at 1 MHz SPI. Power the matrix from a regulated
+5 V supply sized for the modules and tie its ground to the Nano ground.
+A 5 V-powered 74AHCT125 or equivalent shifts all three signals, as the
+[MAX7219 datasheet](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX7219-MAX7221.pdf)
+requires at least 3.5 V for a logic high. Connect at the DIN end.
+
+| Matrix input | Nano signal | P1 pin |
+| --- | --- | --- |
+| VCC | Regulated 5 V supply | — |
+| GND | Common ground | 6 |
+| CLK | GPIO20 via level shifter | 13 |
+| DIN | GPIO21 via level shifter | 15 |
+| CS / LOAD | GPIO22 via level shifter | 16 |
+
+GPIO23 is reserved for SPI receive and left unwired. Build either fixture
+with `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano <fixture.bmx>`.
+The static pattern shows one digit per tile, a short top-left mark, and
+an underline across the strip. The animation moves a square across the
+tile seams inside a fixed frame.
 
 ### SHARP Memory SPI monochrome LCDs
 
