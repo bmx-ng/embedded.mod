@@ -790,6 +790,12 @@ The static pattern shows one digit per tile, a short top-left mark, and
 an underline across the strip. The animation moves a square across the
 tile seams inside a fixed frame.
 
+The static pattern was visually verified on the four-tile 32x8 strip
+with the ESP32-P4-NANO at 250 kHz. During that bench check, the strip was
+powered by the Nano's 3.3 V pin and connected directly to its GPIOs.
+That supply is below the MAX7219's rated range. Use the 5 V supply and
+level shifting above for a configuration within the datasheet limits.
+
 ### SHARP Memory SPI monochrome LCDs
 
 `TSharpMemoryConfig.Adafruit400x240()` describes the
