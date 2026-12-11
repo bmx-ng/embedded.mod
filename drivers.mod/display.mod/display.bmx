@@ -17,10 +17,14 @@ ModuleInfo "Version: 0.1"
 ModuleInfo "License: zlib/libpng"
 
 Import "native/embedded_display_raster.c"
+Import "native/coverage.c"
 
 Private
 
 Extern "C"
+	Function _CoverageLine(p:Byte Ptr, stride:Int, fmt:Int, color:UInt, l:Int,t:Int,r:Int,b:Int,x0:Int,y0:Int,x1:Int,y1:Int) = "bmx_coverage_line"
+	Function _CoverageArc(p:Byte Ptr, stride:Int, fmt:Int, color:UInt, l:Int,t:Int,r:Int,b:Int,cx:Int,cy:Int,radius:Int,start:Int,sweep:Int,width:Int) = "bmx_coverage_arc"
+	Function _CoverageMask(p:Byte Ptr, stride:Int, fmt:Int, color:UInt, mask:Byte Ptr, pitch:Int, bits:Int, scale:Int, x:Int, y:Int, left:Int, top:Int, right:Int, bottom:Int) = "bmx_coverage_mask"
 	Function _DisplayFillMono1(pixels:Byte Ptr, stride:Int, bufferWidth:Int, ..
 		bufferHeight:Int, x:Int, y:Int, width:Int, height:Int, color:UInt) = ..
 		"bmx_embedded_display_fill_mono1"
@@ -358,6 +362,18 @@ Type TDisplayBuffer
 	End Method
 
 	Rem
+	bbdoc: Returns the raster backing a translated window of this buffer.
+	about: (left, top) locates the raster's pixel (0, 0) in this buffer.
+	Callers must intersect the raster bounds with their clip and check Pixels()
+	before direct access. Ordinary buffers expose themselves at the origin.
+	End Rem
+	Method RasterWindow:TDisplayBuffer(left:Int Var, top:Int Var)
+		left = 0
+		top = 0
+		Return Self
+	End Method
+
+	Rem
 	bbdoc: Changes the row layout of managed scratch storage without reallocating it.
 	about: The dimensions must fit in the original byte array. This reinterprets
 	existing bytes. Redraw after changing layout. Complete pending transfers
@@ -607,6 +623,55 @@ Type TDisplayBuffer
 		If pixels Then _DisplayDrawMono1Mask(pixels, bufferStride, bufferWidth, bufferHeight, ..
 			bufferFormat, mask, maskStride, maskWidth, maskHeight, x, y, scale, clipX, clipY, ..
 			clipX1 - clipX, clipY1 - clipY, color)
+	End Method
+
+	Method DrawCoverageLine(color:UInt, l:Int,t:Int,r:Int,b:Int,x0:Int,y0:Int,x1:Int,y1:Int)
+		Local p:Byte Ptr = Pixels()
+		If p Then _CoverageLine(p,Stride(),Format(),color,Max(l,0),Max(t,0),Min(r,Width()),Min(b,Height()),x0,y0,x1,y1)
+	End Method
+
+	Method DrawCoverageArc(color:UInt, l:Int,t:Int,r:Int,b:Int,cx:Int,cy:Int,radius:Int,start:Int,sweep:Int,width:Int)
+		Local p:Byte Ptr = Pixels()
+		If p And radius > 0 And width > 0 And sweep Then _CoverageArc(p,Stride(),Format(),color, ..
+			Max(l,0),Max(t,0),Min(r,Width()),Min(b,Height()),cx,cy,radius,start,sweep,Min(width,radius))
+	End Method
+
+	Rem
+	bbdoc: Draws MSB-first 2- or 4-bit glyph coverage, blended over the destination.
+	End Rem
+	Method DrawCoverageMask(mask:Byte Ptr, pitch:Int, w:Int, h:Int, bits:Int, x:Int, y:Int, scale:Int, ..
+			left:Int, top:Int, right:Int, bottom:Int, color:UInt)
+		If Not mask Or (bits <> 2 And bits <> 4) Or w <= 0 Or h <= 0 Or scale <= 0 Or pitch < (Long(w)*bits+7)/8 Then Return
+		left = Max(Max(0,x),left)
+		top = Max(Max(0,y),top)
+		right = Int(Min(Long(Min(Width(),right)),Long(x)+Long(w)*scale))
+		bottom = Int(Min(Long(Min(Height(),bottom)),Long(y)+Long(h)*scale))
+		If left >= right Or top >= bottom Then Return
+		Local p:Byte Ptr = Pixels()
+		If p Then
+			_CoverageMask(p, Stride(), Format(), color, mask, pitch, bits, scale, x, y, left, top, right, bottom)
+			Return
+		End If
+		' Mapped views implement Pixel and SetPixel in logical coordinates.
+		Local levels:Int = (1 Shl bits)-1
+		For Local py:Int = top Until bottom
+			Local row:Byte Ptr = mask + ((py-y)/scale)*pitch
+			For Local px:Int = left Until right
+				Local bit:Int = ((px-x)/scale)*bits
+				Local level:Int = (row[bit/8] Shr (8-bits-(bit & 7))) & levels
+				If Not level Then Continue
+				If level = levels Or Format() = DisplayPixelFormatMono1 Then
+					If level*2 >= levels Then SetPixel(px,py,color)
+				Else
+					Local dst:UInt = Pixel(px,py), mixed:UInt
+					For Local shift:Int = 0 To 16 Step 8
+						Local value:Int = (((color Shr shift) & 255)*level + ((dst Shr shift) & 255)*(levels-level) + levels/2)/levels
+						mixed :| UInt(value) Shl shift
+					Next
+					SetPixel(px,py,mixed)
+				End If
+			Next
+		Next
 	End Method
 
 	Rem

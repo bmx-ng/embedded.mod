@@ -13,6 +13,7 @@ Type TSceneCommand
 	Field kind:Int
 	Field sheet:TEmbeddedSpriteSheet
 	Field text:String
+	Field antialias:Int
 	Field font:TBitmapFont
 	Field viewX:Int, viewY:Int, viewW:Int, viewH:Int, angle:Int
 	Field clipX:Int, clipY:Int, clipW:Int, clipH:Int
@@ -39,12 +40,24 @@ Type TEmbeddedDrawList Implements IEmbedded2DScene, IEmbedded2DClippedScene
 	Private
 	Field commands:TSceneCommand[]
 	Field used:Int
+	Field replay:TSceneCommand[]
+	Field covers:TSceneCommand[]
+	Field preparedUsed:Int = -1
+	Field replayStart:Int
 
 	Public
-	Function Create:TEmbeddedDrawList(capacity:Int)
-		If capacity < 1 Then Return Null
+	Rem
+	bbdoc: Creates a fixed-capacity list with optional opaque rectangle culling.
+	about: A positive coverCapacity reserves a replay table and a bounded set of later solid rectangles.
+	End Rem
+	Function Create:TEmbeddedDrawList(capacity:Int, coverCapacity:Int = 0)
+		If capacity < 1 Or coverCapacity < 0 Then Return Null
 		Local list:TEmbeddedDrawList = New TEmbeddedDrawList
 		list.commands = New TSceneCommand[capacity]
+		If coverCapacity Then
+			list.replay = New TSceneCommand[capacity]
+			list.covers = New TSceneCommand[Min(coverCapacity, capacity)]
+		End If
 		For Local i:Int = 0 Until capacity
 			list.commands[i] = New TSceneCommand
 		Next
@@ -62,6 +75,7 @@ Type TEmbeddedDrawList Implements IEmbedded2DScene, IEmbedded2DClippedScene
 			commands[i].font = Null
 		Next
 		used = 0
+		preparedUsed = -1
 	End Method
 
 	Rem
@@ -164,6 +178,7 @@ Type TEmbeddedDrawList Implements IEmbedded2DScene, IEmbedded2DClippedScene
 		Local cmd:TSceneCommand = commands[used]
 		cmd.kind = kind
 		cmd.color = g.Color()
+		cmd.antialias = g.Antialiasing()
 		cmd.x = x + g.OriginX()
 		cmd.y = y + g.OriginY()
 		cmd.clipX = g.ViewportX()
@@ -210,26 +225,74 @@ Type TEmbeddedDrawList Implements IEmbedded2DScene, IEmbedded2DClippedScene
 	End Method
 
 	Public
+	Rem
+	bbdoc: Prepares the painter-ordered replay table and returns its command count.
+	about: DrawScene prepares it automatically after successful appends or Clear().
+	Call this method after recording to pay the preparation cost before a timed frame.
+	Count() always reports the original number recorded.
+	End Rem
+	Method PrepareReplay:Int()
+		If Not covers Then Return used
+		If preparedUsed = used Then Return used - replayStart
+		Local coverCount:Int, nextCover:Int
+		replayStart = used
+		For Local i:Int = used - 1 To 0 Step -1
+			Local cmd:TSceneCommand = commands[i]
+			Local r:Long = Long(cmd.left) + cmd.width, b:Long = Long(cmd.top) + cmd.height
+			Local hidden:Int
+			For Local j:Int = 0 Until coverCount
+				Local cover:TSceneCommand = covers[j]
+				If cover.left <= cmd.left And cover.top <= cmd.top And ..
+						Long(cover.left) + cover.width >= r And Long(cover.top) + cover.height >= b Then
+					hidden = True
+					Exit
+				End If
+			Next
+			If hidden Then Continue
+			replayStart :- 1
+			replay[replayStart] = cmd
+			' Solid fills cover their complete bounds. Gradients replay only the requested rows.
+			' Reject overflowing raster endpoints as proof of coverage.
+			If cmd.kind = CmdRect And cmd.color = cmd.endColor And r <= 2147483647 And b <= 2147483647 Then
+				covers[nextCover] = cmd
+				coverCount = Min(coverCount + 1, covers.Length)
+				nextCover :+ 1
+				If nextCover = covers.Length Then nextCover = 0
+			End If
+		Next
+		preparedUsed = used
+		Return used - replayStart
+	End Method
+
 	Method DrawScene(g:TEmbedded2DContext, x:Int, y:Int, width:Int, height:Int)
 		Local right:Long = Long(x) + width
 		Local bottom:Long = Long(y) + height
+		Local active:TSceneCommand[] = commands
 		Local first:Int
-		For Local i:Int = used - 1 To 0 Step -1
-			Local cmd:TSceneCommand = commands[i]
-			If cmd.kind = CmdRect And cmd.left <= x And cmd.top <= y And ..
-					Long(cmd.left) + cmd.width >= right And Long(cmd.top) + cmd.height >= bottom Then
-				first = i
-				Exit
+		If covers Then
+			If preparedUsed <> used Then PrepareReplay()
+			active = replay
+			first = replayStart
+		End If
+		For Local i:Int = used - 1 To first Step -1
+			Local cmd:TSceneCommand = active[i]
+			If cmd.kind = CmdRect And cmd.left <= x And cmd.top <= y Then
+				Local r:Long = Long(cmd.left) + cmd.width, b:Long = Long(cmd.top) + cmd.height
+				If r >= right And b >= bottom And r <= 2147483647 And b <= 2147483647 Then
+					first = i
+					Exit
+				End If
 			End If
 		Next
 		g.SetOrigin(0, 0)
 		For Local i:Int = first Until used
-			Local cmd:TSceneCommand = commands[i]
+			Local cmd:TSceneCommand = active[i]
 			If cmd.width = 0 Or cmd.height = 0 Or cmd.left >= right Or cmd.top >= bottom Or Long(cmd.left) + cmd.width <= x Or ..
 					Long(cmd.top) + cmd.height <= y Then Continue
 			g.SetColorValue(cmd.color)
 			If cmd.kind >= CmdLine Then
 				If Not g.BeginView(cmd.viewX, cmd.viewY, cmd.viewW, cmd.viewH, cmd.angle) Then RuntimeError "Retained command needs one available view slot"
+				g.SetAntialiasing(cmd.antialias)
 				g.SetViewport(cmd.clipX, cmd.clipY, cmd.clipW, cmd.clipH)
 				Select cmd.kind
 					Case CmdLine

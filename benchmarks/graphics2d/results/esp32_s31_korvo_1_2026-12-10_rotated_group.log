@@ -1,0 +1,13 @@
+GROUP,rows=0,angle10=375,render_us=5311,hash=714043895
+GROUP,rows=0,angle10=750,render_us=4855,hash=3826068678
+GROUP,rows=0,angle10=1125,render_us=4962,hash=1659287054
+GROUP,rows=0,angle10=1500,render_us=14041,hash=2844669243
+GROUP,rows=0,angle10=1875,render_us=4833,hash=1995835986
+GROUP,rows=0,angle10=2250,render_us=5303,hash=122235128
+GROUP,rows=24,angle10=375,render_us=12491,hash=714043895
+GROUP,rows=24,angle10=750,render_us=12567,hash=3826068678
+GROUP,rows=24,angle10=1125,render_us=12637,hash=1659287054
+GROUP,rows=24,angle10=1500,render_us=19728,hash=2844669243
+GROUP,rows=24,angle10=1875,render_us=12752,hash=1995835986
+GROUP,rows=24,angle10=2250,render_us=13429,hash=122235128
+GROUP,verified

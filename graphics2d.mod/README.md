@@ -248,6 +248,86 @@ the least expensive; blending, tinting, arbitrary scale ratios, masks, and
 colour keys require more work. Compatible RGB565 operations automatically use
 native or display-driver acceleration when it is available.
 
+### Pivoted rotation
+
+`DrawImageRotated(image, x, y, pivotX, pivotY, angle10)` places the centre of
+the source pixel at `(pivotX, pivotY)` on the destination pixel at `(x, y)`.
+Angles are clockwise tenths of a degree and wrap in either direction. For
+example, a needle with its axle at source pixel (4, 78) can point 37.5° clockwise
+from its original direction with one draw:
+
+```blitzmax
+g.DrawImageRotated(needle, 400, 240, 4, 78, 375)
+```
+
+`DrawImageRegionRotated()` takes an in-bounds atlas rectangle and a pivot
+relative to that rectangle. A sprite sheet, animation or player exposes
+`DrawRotated()` using the frame handle in the untrimmed canvas as its pivot.
+Source flips apply inside the stored rectangle before rotation. Tint, mask,
+colour key and opacity follow ordinary image drawing. Each destination pixel
+samples its nearest source pixel. Drawing uses constant scratch space, including
+with indexed and RLE images. RLE random access can revisit earlier runs in a row.
+
+### Damage from a moving sprite
+
+`sheet.RotatedFrameBounds(frame, x, y, angle10, left, top, width, height)`
+returns a conservative, half-open rectangle in the caller's local coordinates.
+It accounts for atlas trimming, the handle and the same fixed-point sampling
+steps used by drawing. The rectangle includes transparent texels. Use it
+twice to schedule separate old and new rectangles or their enclosing rectangle.
+Clip the results to the canvas before passing them to a strip renderer.
+
+A context with dirty tracking enabled can collect both footprints directly:
+
+```blitzmax
+g.SetDirtyTracking(True)
+sheet.InvalidateRotatedTransition(g, oldFrame, oldX, oldY, oldAngle10, ..
+    newFrame, newX, newY, newAngle10)
+```
+
+Use a negative index for a missing pose when a sprite appears or disappears.
+Supply both poses in the same view and origin. The context clips, transforms
+and merges damage using its existing rules. Its dirty rectangles use physical
+display coordinates. For root-space strip replay on a rotated display, map both
+inclusive corner pixels back through `PhysicalToScreen()` first.
+
+Invalidation records damage. For each scheduled rectangle, restore its background
+and repaint intersecting objects in painter order using the new sprite pose.
+This also restores anything uncovered by a transparent or disappearing sprite.
+The existing `FrameBounds()` continues to describe the unrotated logical canvas.
+
+For automatic selection, create a reusable `TSpriteDamagePlan` for the
+target. Pass the estimated fixed cost of replaying your scene, expressed in
+pixels, and the strip height (zero for direct rendering). Set the estimate
+from measurements of the scene and target. A budget of zero compares pixel
+area alone. For example, with the measured Korvo dial budget:
+
+```blitzmax
+Local plan:TSpriteDamagePlan = TSpriteDamagePlan.Create(display, 4096, 24)
+' In the update loop, after advancing application state once:
+Local count:Int = plan.PlanTransition(sheet, oldFrame, oldX, oldY, oldAngle10, ..
+    newFrame, newX, newY, newAngle10)
+For Local i:Int = 0 Until count
+    Local x:Int, y:Int, w:Int, h:Int
+    plan.Region(i, x, y, w, h)
+    If renderer.PresentRegion(scene, x, y, w, h) <= 0 Then RuntimeError "Sprite repaint failed"
+Next
+```
+
+Supply root screen coordinates. The planner clips each pose, then compares
+the two independent updates with one enclosing rectangle. Each candidate
+costs its submitted pixel area plus the callback budget times its number of
+replays. Strip costs use the physical row direction, alignment, display edge
+and any full-row requirement. The plan returns logical rectangles suitable
+for `PresentRegion()`; the renderer handles physical expansion. A logical
+rectangle for direct drawing also supplies the scene's viewport. Convert it
+to physical coordinates when calling a display's physical presentation API.
+
+The planner stores at most two rectangles and allocates nothing per update.
+It reads orientation for each transition. Recreate it if the physical
+dimensions, transport constraints, strip height or budget change. Repaint
+all scene layers intersecting each clip before submitting the update.
+
 ## Sprite sheets and animation
 
 `Embedded.Graphics2D.Sprite` defines frames as lightweight views into one
@@ -465,3 +545,33 @@ The executable conformance coverage is in:
 - [`embedded_display_image_conformance.bmx`](../tests/embedded_display_image_conformance.bmx)
 - [`embedded_display_font_conformance.bmx`](../tests/embedded_display_font_conformance.bmx)
 - [`embedded_sprite_conformance.bmx`](../tests/embedded_sprite_conformance.bmx)
+
+### Optional coverage rendering
+
+`SetAntialiasing(True)` on the default context or on a `TEmbedded2DContext`
+blends the edges of diagonal lines, polylines and circular arcs over the
+existing raster. The default is False. Horizontal and vertical lines retain
+solid pixel coverage. State pushes, views and recorded line and arc commands
+preserve the setting. On a Mono1 target, half coverage is the on/off threshold.
+
+Coverage text is selected independently through `SetFont()`. EBF1 fonts use
+their original one-bit mask path. EBF2 uses the same little-endian header
+and glyph records with magic `EBF2`, version 2 at byte 4 and depth 2 or 4
+at byte 6 (both unsigned 16-bit). Each glyph row starts on a byte boundary.
+Samples run from the most significant bits to the least. Zero is transparent
+and the maximum draws the foreground colour. Each pixel blends against its
+own background, including on wire-order RGB565 strips. Integer scaling
+magnifies samples, so use a font generated at the intended display size.
+
+For example, this generates a 15×24 four-bit printable ASCII font from
+the bundled Spleen 32×64 strike. Use `--bits 2` to halve its bitmap storage.
+The converter expects a fixed-cell source and uses area averaging. The font
+licence accompanies the source asset. Load the result with
+`TBitmapFont.Create(IncbinPtr("body.ebf"), IncbinLen("body.ebf"))` after
+declaring `Incbin "body.ebf"`.
+
+```sh
+python3 tools/coveragefont.py \
+  drivers.mod/display.mod/fonts.mod/spleen.mod/size32x64.mod/spleen32x64.ebf \
+  body.ebf --width 15 --height 24 --descent 3 --bits 4
+```

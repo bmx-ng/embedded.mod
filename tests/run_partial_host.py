@@ -1,4 +1,4 @@
-"""Run the portable raster/UI and retained-gauge equivalence fixtures with the desktop BlitzMax runtime."""
+"""Run the portable raster/UI and interactive conformance fixtures with the desktop BlitzMax runtime."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -7,7 +7,8 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 modules = ("drivers.mod/display.mod/display", "drivers.mod/display.mod/font.mod/font",
            "drivers.mod/display.mod/image.mod/image", "graphics2d.mod/graphics2d", "ui.mod/ui",
-           "graphics2d.mod/partial.mod/partial", "ui.mod/partial.mod/partial",
+           "graphics2d.mod/partial.mod/partial", "ui.mod/partial.mod/partial", "ui.mod/rotation.mod/rotation",
+           "drivers.mod/touch.mod/touch", "ui.mod/controls.mod/controls", "ui.mod/interactive.mod/interactive",
            "drivers.mod/display.mod/fonts.mod/spleen.mod/size5x8.mod/size5x8",
            "graphics2d.mod/sprite.mod/sprite", "graphics2d.mod/commands.mod/commands")
 # A temporary namespace enables just the portable modules on desktop. The actual
@@ -28,8 +29,9 @@ with tempfile.TemporaryDirectory(prefix="rendertest", suffix=".mod", dir=root.pa
         if (source.parent / "native").exists():
             shutil.copytree(source.parent / "native", target.parent / "native")
 
-    for source in ("tests/embedded_partial_equivalence.bmx", "benchmarks/graphics2d/retained_gauge.bmx",
-                   "tests/sharpmemory_wire_host.bmx"):
+    for source in ("tests/embedded_partial_equivalence.bmx", "tests/embedded_ui_conformance.bmx",
+                   "benchmarks/graphics2d/retained_gauge.bmx",
+                   "tests/sharpmemory_wire_host.bmx", "tests/embedded_coverage_font.bmx"):
         fixture = Path(work) / Path(source).name
         code = (root / source).read_text()
         if "' DRIVER_TYPES" in code:

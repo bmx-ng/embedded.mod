@@ -23,8 +23,13 @@ Import "native/graphics2d_math.c"
 Private
 
 Extern "C"
+	Function _CoveragePolyline(pixels:Byte Ptr,stride:Int,format:Int,color:UInt,left:Int,top:Int,right:Int,bottom:Int, ..
+		xs:Int Ptr,ys:Int Ptr,count:Int,offsetX:Int,offsetY:Int) = "bmx_coverage_polyline"
 	Function _GraphicsSin:Double(degrees:Double) = "bmx_graphics2d_sin"
 	Function _GraphicsCos:Double(degrees:Double) = "bmx_graphics2d_cos"
+	Function _RotatedBounds:Int(x:Int, y:Int, width:Int, height:Int, pivotX:Int, pivotY:Int, angle10:Int, ..
+		clipLeft:Int, clipTop:Int, clipRight:Int, clipBottom:Int, left:Int Var, top:Int Var, ..
+		right:Int Var, bottom:Int Var, c:Int Var, s:Int Var) = "bmx_graphics2d_rotated_bounds"
 End Extern
 
 Function GraphicsRounded:Int(value:Double)
@@ -39,6 +44,26 @@ Function ClampColorComponent:Int(value:Int)
 End Function
 
 Public
+
+Rem
+bbdoc: Returns the logical bounding rectangle of a pivoted source region before viewport clipping.
+about: Coordinates and clockwise tenths of degrees match DrawImageRegionRotated().
+Bounds include transparent texels. Edges are limited to signed Int coordinates.
+An empty result or an extent too large for Int returns False.
+End Rem
+Function RotatedImageBounds:Int(x:Int, y:Int, sourceWidth:Int, sourceHeight:Int, pivotX:Int, pivotY:Int, angle10:Int, ..
+		left:Int Var, top:Int Var, width:Int Var, height:Int Var)
+	Local right:Int, bottom:Int, c:Int, s:Int
+	If _RotatedBounds(x, y, sourceWidth, sourceHeight, pivotX, pivotY, angle10, ..
+			(-2147483647 - 1), (-2147483647 - 1), 2147483647, 2147483647, left, top, right, bottom, c, s) And ..
+			Long(right) - left <= 2147483647 And Long(bottom) - top <= 2147483647 Then
+		width = right - left
+		height = bottom - top
+		Return True
+	End If
+	left = 0; top = 0; width = 0; height = 0
+	Return False
+End Function
 
 Rem
 bbdoc: Selects unrotated logical drawing.
@@ -312,6 +337,7 @@ Type TGraphicsDisplayBuffer Extends TDisplayBuffer
 End Type
 
 Type TEmbedded2DSavedState
+	Field antialias:Int
 	Field font:TBitmapFont
 	Field drawColor:UInt
 	Field clearColor:UInt
@@ -349,6 +375,7 @@ Type TEmbedded2DContext Final
 	Private
 	Field target:TDisplayBuffer
 	Field boundDisplay:TDisplay
+	Field antialias:Int
 	Field currentFont:TBitmapFont
 	Field drawColor:UInt = $ffffff
 	Field clearColor:UInt
@@ -551,6 +578,17 @@ Type TEmbedded2DContext Final
 		If Orientation() = DisplayOrientation90 Or Orientation() = DisplayOrientation270 Then ..
 			Return target.Width()
 		Return target.Height()
+	End Method
+
+	Rem
+	bbdoc: Enables coverage blending on diagonal lines, polylines and arcs. Defaults to False.
+	End Rem
+	Method SetAntialiasing(enabled:Int)
+		antialias = enabled <> 0
+	End Method
+
+	Method Antialiasing:Int()
+		Return antialias
 	End Method
 
 	Rem
@@ -888,6 +926,15 @@ Type TEmbedded2DContext Final
 		y0 :+ originY
 		x1 :+ originX
 		y1 :+ originY
+		If antialias And x0 <> x1 And y0 <> y1 Then
+			Local l:Int,t:Int,r:Int,b:Int
+			PhysicalClip(l,t,r,b)
+			target.DrawCoverageLine(drawColor,l,t,r,b, ..
+				transformXX*x0+transformXY*y0+transformTX, transformYX*x0+transformYY*y0+transformTY, ..
+				transformXX*x1+transformXY*y1+transformTX, transformYX*x1+transformYY*y1+transformTY)
+			MarkDirtyLogical(Min(x0,x1),Min(y0,y1),Abs(x1-x0)+1,Abs(y1-y0)+1)
+			Return
+		End If
 		If Not ClipLine(x0, y0, x1, y1) Then Return
 		Local dirtyX:Int = x0
 		Local dirtyY:Int = y0
@@ -920,7 +967,7 @@ Type TEmbedded2DContext Final
 		If count < 0 Or count > available Then count = available
 		If count < 2 Then Return
 		Local raster:TDisplayBuffer = DrawingTarget()
-		If raster = target Then
+		If raster = target And (Not antialias Or target.Pixels()) Then
 			Local minimumX:Int = x[0] + originX
 			Local maximumX:Int = minimumX
 			Local minimumY:Int = y[0] + originY
@@ -934,6 +981,12 @@ Type TEmbedded2DContext Final
 				If py > maximumY Then maximumY = py
 			Next
 			MarkDirtyLogical(minimumX, minimumY, maximumX - minimumX + 1, maximumY - minimumY + 1)
+			If antialias Then
+				_CoveragePolyline(target.Pixels(),target.Stride(),target.Format(),drawColor, ..
+					Max(0,viewportX),Max(0,viewportY),Min(target.Width(),viewportX+viewportWidth),Min(target.Height(),viewportY+viewportHeight), ..
+					Varptr x[0],Varptr y[0],count,originX,originY)
+				Return
+			End If
 			target.DrawPolyline(Varptr x[0], Varptr y[0], count, originX, originY, ..
 				viewportX, viewportY, viewportWidth, viewportHeight, drawColor)
 			Return
@@ -1020,6 +1073,19 @@ Type TEmbedded2DContext Final
 				viewportWidth <= 0 Or viewportHeight <= 0 Then Return
 		If lineWidth > radius Then lineWidth = radius
 		Local raster:TDisplayBuffer = DrawingTarget()
+		If antialias Then
+			centerX :+ originX
+			centerY :+ originY
+			Local l:Int,t:Int,r:Int,b:Int
+			PhysicalClip(l,t,r,b)
+			Local rotation:Int
+			If transformYX = 1 Then rotation = 90 ElseIf transformXX = -1 Then rotation = 180 ElseIf transformYX = -1 Then rotation = 270
+			target.DrawCoverageArc(drawColor,l,t,r,b, ..
+				transformXX*centerX+transformXY*centerY+transformTX, transformYX*centerX+transformYY*centerY+transformTY, ..
+				radius,(startDegrees Mod 360)+rotation,sweepDegrees,lineWidth)
+			MarkDirtyLogical(centerX-radius,centerY-radius,2*radius+1,2*radius+1)
+			Return
+		End If
 		If raster = target Then
 			centerX :+ originX
 			centerY :+ originY
@@ -1690,6 +1756,42 @@ Type TEmbedded2DContext Final
 	End Method
 
 	Rem
+	bbdoc: Draws an image with source pixel centre (pivotX,pivotY) at (x,y).
+	about: Angle is clockwise in tenths of a degree. Sampling is nearest neighbour.
+	End Rem
+	Method DrawImageRotated(image:TEmbeddedImage, x:Int, y:Int, pivotX:Int, pivotY:Int, angle10:Int, ..
+			drawFlags:Int = 0, opacity:Int = 255, colorKey:UInt = ImageColorKeyDisabled)
+		If image Then DrawImageRegionRotated(image, x, y, 0, 0, image.Width(), image.Height(), ..
+			pivotX, pivotY, angle10, drawFlags, opacity, colorKey)
+	End Method
+
+	Rem
+	bbdoc: Rotates a complete in-bounds atlas rectangle around its region-local pivot.
+	about: Flips apply within the source rectangle before clockwise rotation. The
+	pivot may lie outside the rectangle. Invalid source rectangles draw nothing.
+	End Rem
+	Method DrawImageRegionRotated(image:TEmbeddedImage, x:Int, y:Int, sourceX:Int, sourceY:Int, ..
+			width:Int, height:Int, pivotX:Int, pivotY:Int, angle10:Int, drawFlags:Int = 0, ..
+			opacity:Int = 255, colorKey:UInt = ImageColorKeyDisabled)
+		If Not target Or Not image Or opacity <= 0 Or viewportWidth <= 0 Or viewportHeight <= 0 Then Return
+		If width <= 0 Or height <= 0 Or sourceX < 0 Or sourceY < 0 Or ..
+				sourceX > image.Width() - width Or sourceY > image.Height() - height Then Return
+		angle10 = angle10 Mod 3600
+		If angle10 = 0 Then
+			DrawImageRegion(image, x - pivotX, y - pivotY, sourceX, sourceY, width, height, drawFlags, opacity, colorKey)
+			Return
+		End If
+		x :+ originX
+		y :+ originY
+		Local left:Int, top:Int, right:Int, bottom:Int, c:Int, s:Int
+		If Not _RotatedBounds(x, y, width, height, pivotX, pivotY, angle10, viewportX, viewportY, ..
+			viewportX + viewportWidth, viewportY + viewportHeight, left, top, right, bottom, c, s) Then Return
+		MarkDirtyLogical(left, top, right - left, bottom - top)
+		image.DrawRotatedSamples(DrawingTarget(), sourceX, sourceY, width, height, x, y, pivotX, pivotY, ..
+			c, s, left, top, right, bottom, drawColor, drawFlags, opacity, colorKey)
+	End Method
+
+	Rem
 	bbdoc: Presents the complete render target through a display.
 	param: The destination display, or Null to use the bound display.
 	returns: A positive value on success, or a DisplayError value on failure.
@@ -1881,6 +1983,18 @@ Type TEmbedded2DContext Final
 		dirtyValid = True
 	End Method
 
+	Method PhysicalClip(left:Int Var, top:Int Var, right:Int Var, bottom:Int Var)
+		Local x1:Int = viewportX + viewportWidth - 1, y1:Int = viewportY + viewportHeight - 1
+		Local ax:Int = transformXX*viewportX + transformXY*viewportY + transformTX
+		Local ay:Int = transformYX*viewportX + transformYY*viewportY + transformTY
+		Local bx:Int = transformXX*x1 + transformXY*y1 + transformTX
+		Local by:Int = transformYX*x1 + transformYY*y1 + transformTY
+		left = Max(0,Min(ax,bx))
+		top = Max(0,Min(ay,by))
+		right = Min(target.Width(),Max(ax,bx)+1)
+		bottom = Min(target.Height(),Max(ay,by)+1)
+	End Method
+
 	Method DrawingTarget:TDisplayBuffer()
 		If drawingTarget And (transformXX <> 1 Or transformXY Or transformYX Or transformYY <> 1 Or ..
 				transformTX Or transformTY Or logicalWidth <> target.Width() Or logicalHeight <> target.Height()) Then
@@ -1992,6 +2106,7 @@ Type TEmbedded2DContext Final
 	Method PushStateInternal:Int(viewBoundary:Int)
 		If stateDepth >= EmbeddedGraphicsStateMaximum Then Return False
 		Local state:TEmbedded2DSavedState = savedStates[stateDepth]
+		state.antialias = antialias
 		state.font = currentFont
 		state.drawColor = drawColor
 		state.clearColor = clearColor
@@ -2021,6 +2136,7 @@ Type TEmbedded2DContext Final
 	End Method
 
 	Method RestoreState(state:TEmbedded2DSavedState)
+		antialias = state.antialias
 		currentFont = state.font
 		drawColor = state.drawColor
 		clearColor = state.clearColor
@@ -2216,6 +2332,13 @@ returns: The height in pixels before relative drawing rotation.
 End Rem
 Function GraphicsScreenHeight:Int()
 	Return Default2DContext().ScreenHeight()
+End Function
+
+Rem
+bbdoc: Enables optional line and arc smoothing on the default graphics context.
+End Rem
+Function SetAntialiasing(enabled:Int)
+	Default2DContext().SetAntialiasing(enabled)
 End Function
 
 Rem
@@ -2687,6 +2810,24 @@ End Rem
 Function DrawImage(image:TEmbeddedImage, x:Int, y:Int, drawFlags:Int = 0, ..
 		opacity:Int = 255, colorKey:UInt = ImageColorKeyDisabled)
 	Default2DContext().DrawImage(image, x, y, drawFlags, opacity, colorKey)
+End Function
+
+Rem
+bbdoc: Draws a pivoted image through the default context, clockwise in tenths of a degree.
+End Rem
+Function DrawImageRotated(image:TEmbeddedImage, x:Int, y:Int, pivotX:Int, pivotY:Int, angle10:Int, ..
+		drawFlags:Int = 0, opacity:Int = 255, colorKey:UInt = ImageColorKeyDisabled)
+	Default2DContext().DrawImageRotated(image, x, y, pivotX, pivotY, angle10, drawFlags, opacity, colorKey)
+End Function
+
+Rem
+bbdoc: Draws a pivoted atlas rectangle through the default context.
+End Rem
+Function DrawImageRegionRotated(image:TEmbeddedImage, x:Int, y:Int, sourceX:Int, sourceY:Int, ..
+		width:Int, height:Int, pivotX:Int, pivotY:Int, angle10:Int, drawFlags:Int = 0, ..
+		opacity:Int = 255, colorKey:UInt = ImageColorKeyDisabled)
+	Default2DContext().DrawImageRegionRotated(image, x, y, sourceX, sourceY, width, height, ..
+		pivotX, pivotY, angle10, drawFlags, opacity, colorKey)
 End Function
 
 Rem

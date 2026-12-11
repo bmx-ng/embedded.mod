@@ -495,3 +495,43 @@ int32_t bmx_embedded_display_blit_rgb565(uint8_t *target,
     }
     return 1;
 }
+
+/* Both pointers start inside their validated rasters. The caller clips the
+   destination window and sets the inverse sample at its first pixel centre. */
+void bmx_embedded_sample_opaque565(uint8_t *dst, int stride, int big_endian,
+        int columns, int rows, const uint8_t *src, int src_stride, int src_format,
+        int width, int height, int64_t row_u, int64_t row_v, int c, int s,
+        int flags, uint32_t key) {
+    const uint64_t limit_u = (uint64_t)width << 16;
+    const uint64_t limit_v = (uint64_t)height << 16;
+    if (key != UINT32_MAX) key &= 0xffffff;
+    for (int y = 0; y < rows; ++y, row_u += s, row_v += c) {
+        uint8_t *out = dst + (size_t)y * stride;
+        int64_t u = row_u, v = row_v;
+        for (int x = 0; x < columns; ++x, out += 2, u += c, v -= s) {
+            if ((uint64_t)u >= limit_u || (uint64_t)v >= limit_v) continue;
+            int sx = (int)(u >> 16), sy = (int)(v >> 16);
+            if (flags & BMX_EMBEDDED_IMAGE_FLIP_X) sx = width - 1 - sx;
+            if (flags & BMX_EMBEDDED_IMAGE_FLIP_Y) sy = height - 1 - sy;
+            const uint8_t *row = src + (size_t)sy * src_stride;
+            uint16_t packed;
+            if (src_format == BMX_DISPLAY_PIXEL_FORMAT_RGB888) {
+                const uint8_t *p = row + sx * 3;
+                uint32_t rgb = ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | p[2];
+                if (rgb == key) continue;
+                packed = (uint16_t)(((p[0] & 248) << 8) | ((p[1] & 252) << 3) | (p[2] >> 3));
+            } else {
+                const uint8_t *p = row + sx * 2;
+                packed = (uint16_t)(p[0] | ((unsigned)p[1] << 8));
+                if (key != UINT32_MAX) {
+                    unsigned r = packed >> 11, g = (packed >> 5) & 63, b = packed & 31;
+                    unsigned rgb = (((r << 3) | (r >> 2)) << 16) |
+                        (((g << 2) | (g >> 4)) << 8) | (b << 3) | (b >> 2);
+                    if (rgb == key) continue;
+                }
+            }
+            out[big_endian] = (uint8_t)packed;
+            out[1 - big_endian] = (uint8_t)(packed >> 8);
+        }
+    }
+}

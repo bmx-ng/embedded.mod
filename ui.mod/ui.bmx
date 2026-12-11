@@ -1054,8 +1054,10 @@ honoring explicit requested dimensions.
 		y0 = Max(y0, uiY)
 		x1 = Min(x1, uiX + uiWidth)
 		y1 = Min(y1, uiY + uiHeight)
+		Local treeRoot:TUIWidget = Self
 		Local parent:TUIContainer = uiParent
 		While parent
+			treeRoot = parent
 			If parent.ClipsChildren() Then
 				If parent.X() > x0 Then x0 = parent.X()
 				If parent.Y() > y0 Then y0 = parent.Y()
@@ -1064,7 +1066,11 @@ honoring explicit requested dimensions.
 			End If
 			parent = parent.Parent()
 		Wend
-		If x0 < x1 And y0 < y1 Then uiContext.InvalidateRect(x0, y0, x1 - x0, y1 - y0)
+		If x0 >= x1 Or y0 >= y1 Then Return
+		If uiContext.overlayWidget And treeRoot = uiContext.rootWidget Then
+			If uiContext._InvalidateAroundOverlay(x0, y0, x1, y1) Then Return
+		End If
+		uiContext.InvalidateRect(x0, y0, x1 - x0, y1 - y0)
 	End Method
 
 	Rem
@@ -1083,6 +1089,21 @@ honoring explicit requested dimensions.
 		If pressed = value Then Return
 		pressed = value
 		_Invalidate()
+	End Method
+
+	' A composited widget may host a separately laid out tree.
+	Method _HostedUI:TUIContext()
+		Return Null
+	End Method
+
+	Method _MapToContent:Int(x:Int Var, y:Int Var)
+		Return True
+	End Method
+
+	Method _InputParent:TUIWidget()
+		If uiParent Then Return uiParent
+		If uiContext Then Return uiContext.inputHost
+		Return Null
 	End Method
 
 	' Optional interaction hooks. Passive widgets retain the no-op defaults;
@@ -1823,6 +1844,21 @@ Embedded.UI.Controls or Embedded.UI.Interactive.
 		If requestedHeight >= 0 Then height = requestedHeight
 	End Method
 
+	Rem
+	bbdoc: Reports whether drawing this overlay replaces every pixel in its bounds.
+	about: Custom containers may return True only for a complete opaque rectangle
+	in the current style. The context queries this before painting each dirty clip.
+	End Rem
+	Method HasOpaqueBackground:Int()
+		Return False
+	End Method
+
+	Method _HasSolidContainerFill:Int()
+		Local style:TUIStyle = uiStyle
+		If Not style Then style = DefaultStyle()
+		Return (drawBackground Or style.backgroundVisible) And style.cornerRadius <= 0
+	End Method
+
 	Method Draw(graphics:TEmbedded2DContext) Override
 		Local style:TUIStyle = DefaultStyle()
 		If uiStyle Then style = uiStyle
@@ -1947,6 +1983,10 @@ about: Fixed-size children use their preferred widths. UILayoutFill and positive
 growth weights divide the remaining horizontal space.
 End Rem
 Type TUIRow Extends TUIContainer Final
+	Method HasOpaqueBackground:Int() Override
+		Return _HasSolidContainerFill()
+	End Method
+
 	Rem
 	bbdoc: Initializes horizontal child layout.
 	End Rem
@@ -1961,6 +2001,10 @@ about: Fixed-size children use their preferred heights. UILayoutFill and
 positive growth weights divide the remaining vertical space.
 End Rem
 Type TUIColumn Extends TUIContainer Final
+	Method HasOpaqueBackground:Int() Override
+		Return _HasSolidContainerFill()
+	End Method
+
 	Rem
 	bbdoc: Initializes vertical child layout.
 	End Rem
@@ -1975,6 +2019,10 @@ about: Children are drawn in insertion order, allowing later children to appear
 above earlier children.
 End Rem
 Type TUIStack Extends TUIContainer Final
+	Method HasOpaqueBackground:Int() Override
+		Return _HasSolidContainerFill()
+	End Method
+
 	Rem
 	bbdoc: Initializes overlapping child layout.
 	End Rem
@@ -1989,6 +2037,10 @@ about: Set a fixed column count, or leave it at zero and use the minimum column
 width to derive the count from the available space. Children may span columns.
 End Rem
 Type TUIGrid Extends TUIContainer Final
+	Method HasOpaqueBackground:Int() Override
+		Return _HasSolidContainerFill()
+	End Method
+
 	Private
 	Field configuredColumns:Int
 	Field minimumColumnWidth:Int = 120
@@ -2156,6 +2208,10 @@ Rem
 bbdoc: Optional styled content container for dashboard cards and tiles.
 End Rem
 Type TUICard Extends TUIContainer Final
+	Method HasOpaqueBackground:Int() Override
+		Return _HasSolidContainerFill()
+	End Method
+
 	Private
 	Field titleLabel:TUILabel
 
@@ -3841,12 +3897,24 @@ Type TUILabel Extends TUIWidget Final
 	param: True to recalculate layout, or False when the label's existing bounds
 	are known to accommodate the new text.
 	about: Dynamic readouts with fixed bounds can pass False to invalidate and
-	redraw the label without laying out the complete retained tree.
+	redraw the label without laying out the complete retained tree. Single-line
+	labels invalidate the old and new bitmap bounds of changed or shifted glyphs.
+	Wrapped and multiline labels invalidate their full bounds.
 	End Rem
 	Method SetText(text:String, updateLayout:Int = True)
 		If Not text Then text = ""
 		If labelText = text Then Return
-		_Invalidate()
+		Local style:TUIStyle = uiStyle
+		If Not style And Context() Then style = DefaultStyle()
+		Local left:Int, top:Int, right:Int, bottom:Int
+		If Not wordWrap And style And style.font And ..
+				style.font.TextChangeBounds(labelText, text, left, top, right, bottom) Then
+			Local x:Int = X() + style.paddingLeft, y:Int = Y() + style.paddingTop
+			_InvalidateArea(x + left * style.fontScale, y + top * style.fontScale, ..
+				x + right * style.fontScale, y + bottom * style.fontScale)
+		Else
+			_Invalidate()
+		End If
 		labelText = text
 		wrappedWidth = -1
 		If updateLayout Then _RequestLayout()
@@ -5256,15 +5324,35 @@ Type TUISlider Extends TUIRangeWidget Final
 		If requestedHeight >= 0 Then height = requestedHeight
 	End Method
 
+	Method _TrackGeometry(style:TUIStyle, startX:Int Var, endX:Int Var, radius:Int Var)
+		radius = Max((Height() - style.paddingTop - style.paddingBottom) / 2, 3)
+		startX = X() + style.paddingLeft + radius
+		endX = Max(startX, X() + Width() - style.paddingRight - radius)
+	End Method
+
+	Method _InvalidateValue(previous:Int) Override
+		If Not Context() Then Return
+		Local style:TUIStyle = uiStyle
+		If Not style Then style = DefaultStyle()
+		Local startX:Int, endX:Int, radius:Int
+		_TrackGeometry(style, startX, endX, radius)
+		Local oldX:Int = startX + _FractionAt(previous, endX - startX)
+		Local newX:Int = startX + Fraction(endX - startX)
+		If oldX = newX Then Return
+		' Both thumb discs and the changed portion of the thinner track fit
+		' inside the swept thumb bounds, including the track's rounded cap.
+		Local r:Int = Max(radius - 2, 2)
+		Local cy:Int = Y() + Height() / 2
+		_InvalidateArea(Min(oldX, newX) - r, cy - r, Max(oldX, newX) + r + 1, cy + r + 1)
+	End Method
+
 	Method Draw(graphics:TEmbedded2DContext) Override
 		Local style:TUIStyle = DefaultStyle()
 		If uiStyle Then style = uiStyle
 		Local active:TUIStyle = style
 		If Context() And Context().Theme() And Enabled() Then active = Context().Theme().controlActive
-		Local radius:Int = Max((Height() - style.paddingTop - style.paddingBottom) / 2, 3)
-		Local startX:Int = X() + style.paddingLeft + radius
-		Local endX:Int = X() + Width() - style.paddingRight - radius
-		If endX < startX Then endX = startX
+		Local startX:Int, endX:Int, radius:Int
+		_TrackGeometry(style, startX, endX, radius)
 		Local centerY:Int = Y() + Height() / 2
 		Local trackHeight:Int = Max(radius / 3, 2)
 		Local thumbX:Int = startX + Fraction(endX - startX)
@@ -5287,9 +5375,8 @@ Type TUISlider Extends TUIRangeWidget Final
 	Method _TrackPointer:Int(x:Int, y:Int) Override
 		Local style:TUIStyle = DefaultStyle()
 		If uiStyle Then style = uiStyle
-		Local radius:Int = Max((Height() - style.paddingTop - style.paddingBottom) / 2, 3)
-		Local startX:Int = X() + style.paddingLeft + radius
-		Local endX:Int = X() + Width() - style.paddingRight - radius
+		Local startX:Int, endX:Int, radius:Int
+		_TrackGeometry(style, startX, endX, radius)
 		Local value:Int = minimumValue
 		If endX > startX Then
 			If x < startX Then x = startX
@@ -6101,6 +6188,10 @@ Close dismisses it, invokes OnResult, and emits EVENT_UIACTION with the result
 in `data`.
 End Rem
 Type TUIDialog Extends TUIContainer Final
+	Method HasOpaqueBackground:Int() Override
+		Return _HasSolidContainerFill()
+	End Method
+
 	Private
 	Field titleLabel:TUILabel
 	Field messageLabel:TUILabel
@@ -6440,6 +6531,12 @@ Input is optional and supplied by a separate binding, allowing display-only
 firmware to omit interactive adapters and their event-processing code.
 End Rem
 Type TUIContext
+	Field inputHost:TUIWidget
+	Private
+	Field suppressHiddenDamage:Int = True
+	Field overlayCulling:Int = True
+	Field cullUnderlay:Int
+	Field coverLeft:Int, coverTop:Int, coverRight:Int, coverBottom:Int
 	Public
 	Rem
 	bbdoc: Display used to present rendered dirty regions, or Null for buffer-only rendering.
@@ -6988,15 +7085,41 @@ overlay and the previous focused widget is retained for dismissal.
 EVENT_UIFOCUSCHANGED is emitted with the previous widget in `extra`.
 	End Rem
 	Method SetFocus:Int(widget:TUIWidget)
-		If widget And (widget.Context() <> Self Or Not _CanFocus(widget)) Then Return False
+		If widget And Not _CanFocus(widget) Then Return False
+		If inputHost And inputHost.Context() Then
+			If Not widget And Not focusedWidget Then Return True
+			Return inputHost.Context().SetFocus(widget)
+		End If
 		If focusedWidget = widget Then Return True
 		Local previous:TUIWidget = focusedWidget
+		If previous Then
+			_SetFocusPath(previous, Null)
+			previous._Invalidate()
+		End If
 		focusedWidget = widget
-		If previous Then previous._Invalidate()
-		If focusedWidget Then focusedWidget._Invalidate()
-		If focusedWidget Then _EnsureWidgetVisible(focusedWidget)
+		If widget Then
+			_SetFocusPath(widget, widget)
+			widget._Invalidate()
+		End If
 		EmitEvent(CreateEvent(EVENT_UIFOCUSCHANGED, focusedWidget, 0, 0, 0, 0, previous))
 		Return True
+	End Method
+
+	Method _SetFocusPath(widget:TUIWidget, selected:TUIWidget)
+		While widget And widget.Context()
+			Local owner:TUIContext = widget.Context()
+			owner.focusedWidget = selected
+			If selected Then owner._EnsureWidgetVisible(widget)
+			widget = owner.inputHost
+		Wend
+	End Method
+
+	' Convert a captured display coordinate through the same hosts used at hit test.
+	Method _MapInputPoint:Int(root:TUIContext, x:Int Var, y:Int Var)
+		If Self = root Then Return True
+		If Not inputHost Or Not inputHost.Context() Then Return False
+		Local inside:Int = inputHost.Context()._MapInputPoint(root, x, y)
+		Return inputHost._MapToContent(x, y) And inside
 	End Method
 
 	Rem
@@ -7249,8 +7372,62 @@ Present for the normal render-and-submit path.
 		Return True
 	End Method
 
+	Rem
+	bbdoc: Enables skipping background widget painting hidden by an opaque overlay.
+	about: Enabled by default. This affects painting only. Layout, invalidation and
+	input continue normally, including updates to widgets behind the overlay.
+	End Rem
+	Method SetOverlayCulling(enabled:Int)
+		overlayCulling = enabled
+	End Method
+
+	Rem
+	bbdoc: Removes opaque overlay coverage from root-tree widget damage before merging dirty regions.
+	about: Enabled by default. Overlay, toast and explicit context invalidation always participate.
+	The overlay's own invalidation redraws the latest underlying model when coverage changes.
+	End Rem
+	Method SetOverlayDamageSuppression(enabled:Int)
+		suppressHiddenDamage = enabled
+	End Method
+
+	' Return True when all exposed pieces have been submitted (including none).
+	Method _InvalidateAroundOverlay:Int(x0:Int, y0:Int, x1:Int, y1:Int)
+		If Not suppressHiddenDamage Or Not overlayWidget.Visible() Then Return False
+		Local left:Int = Max(x0, overlayWidget.X())
+		Local top:Int = Max(y0, overlayWidget.Y())
+		Local right:Int = Min(x1, overlayWidget.X() + overlayWidget.Width())
+		Local bottom:Int = Min(y1, overlayWidget.Y() + overlayWidget.Height())
+		If left >= right Or top >= bottom Then Return False
+		If graphics.OriginX() Or graphics.OriginY() Or Not overlayWidget.HasOpaqueBackground() Then Return False
+
+		' Top and bottom span the full width. Side bands use only the middle rows.
+		Local pieces:Int = Int(top > y0) + Int(bottom < y1) + Int(left > x0) + Int(right < x1)
+		If pieces > 1 Then
+			If invalidCount + pieces > UIInvalidRegionMaximum Then Return False
+			' The adjacency scheduler would immediately rejoin touching bands.
+			If mergePixelBudget < 0 And (top > y0 Or bottom < y1) And (left > x0 Or right < x1) Then Return False
+		End If
+		If top > y0 Then InvalidateRect(x0, y0, x1 - x0, top - y0)
+		If bottom < y1 Then InvalidateRect(x0, bottom, x1 - x0, y1 - bottom)
+		If left > x0 Then InvalidateRect(x0, top, left - x0, bottom - top)
+		If right < x1 Then InvalidateRect(right, top, x1 - right, bottom - top)
+		Return True
+	End Method
+
 	Method DrawScene(context:TEmbedded2DContext, x:Int, y:Int, width:Int, height:Int)
-		_DrawWidget(rootWidget, x, y, width, height)
+		Local skipRoot:Int
+		If overlayCulling And overlayWidget And overlayWidget.Visible() And ..
+				_Intersects(overlayWidget, x, y, width, height) And graphics.OriginX() = 0 And graphics.OriginY() = 0 And ..
+				overlayWidget.HasOpaqueBackground() Then
+			coverLeft = overlayWidget.X()
+			coverTop = overlayWidget.Y()
+			coverRight = coverLeft + overlayWidget.Width()
+			coverBottom = coverTop + overlayWidget.Height()
+			skipRoot = x >= coverLeft And y >= coverTop And x + width <= coverRight And y + height <= coverBottom
+			cullUnderlay = True
+		End If
+		If Not skipRoot Then _DrawWidget(rootWidget, x, y, width, height)
+		cullUnderlay = False
 		If overlayWidget Then _DrawWidget(overlayWidget, x, y, width, height)
 		For Local toast:TUIToast = EachIn visibleToasts
 			_DrawWidget(toast, x, y, width, height)
@@ -7408,13 +7585,21 @@ and focus indicator. Clipping containers narrow the Graphics2D viewport.
 	End Rem
 	Method _DrawWidget(widget:TUIWidget, clipX:Int, clipY:Int, clipWidth:Int, clipHeight:Int)
 		If Not widget Or Not widget.Visible() Or Not _Intersects(widget, clipX, clipY, clipWidth, clipHeight) Then Return
-		widget.Draw(graphics)
+		Local covered:Int
+		If cullUnderlay Then
+			covered = Max(clipX, widget.X()) >= coverLeft And Max(clipY, widget.Y()) >= coverTop And ..
+				Min(clipX + clipWidth, widget.X() + widget.Width()) <= coverRight And ..
+				Min(clipY + clipHeight, widget.Y() + widget.Height()) <= coverBottom
+		End If
+		' Only normal widget content is required to stay within its bounds.
+		' Unclipped descendants and custom foreground painting still run.
+		If Not covered Then widget.Draw(graphics)
 		If widget.ClipsChildren() Then
 			Local childX:Int = Max(clipX, widget.X())
 			Local childY:Int = Max(clipY, widget.Y())
 			Local childX1:Int = Min(clipX + clipWidth, widget.X() + widget.Width())
 			Local childY1:Int = Min(clipY + clipHeight, widget.Y() + widget.Height())
-			If childX < childX1 And childY < childY1 Then
+			If Not covered And childX < childX1 And childY < childY1 Then
 				graphics.PushState()
 				graphics.SetViewport(childX, childY, childX1 - childX, childY1 - childY)
 				For Local child:TUIWidget = EachIn widget.uiChildren
@@ -7457,7 +7642,7 @@ and focus indicator. Clipping containers narrow the Graphics2D viewport.
 		While current
 			Local scroll:TUIScrollView = TUIScrollView(current)
 			If scroll Then Return scroll
-			current = current.Parent()
+			current = current._InputParent()
 		Wend
 		Return Null
 	End Method
@@ -7472,6 +7657,11 @@ and focus indicator. Clipping containers narrow the Graphics2D viewport.
 	End Rem
 	Method _ScrollAt:TUIScrollView(widget:TUIWidget, x:Int, y:Int)
 		If Not widget Or Not widget.Visible() Or Not widget.Contains(x, y) Then Return Null
+		Local hosted:TUIContext = widget._HostedUI()
+		If hosted And widget.Enabled() And widget._MapToContent(x, y) Then
+			If hosted.overlayWidget Then Return hosted._ScrollAt(hosted.overlayWidget, x, y)
+			Return hosted._ScrollAt(hosted.rootWidget, x, y)
+		End If
 		For Local index:Int = widget.uiChildren.Length - 1 To 0 Step -1
 			Local found:TUIScrollView = _ScrollAt(widget.uiChildren[index], x, y)
 			If found Then Return found
@@ -7488,6 +7678,11 @@ and focus indicator. Clipping containers narrow the Graphics2D viewport.
 		If Not widget Or Not widget.Visible() Then Return
 		Local scroll:TUIScrollView = TUIScrollView(widget)
 		If scroll Then scroll._UpdateMomentum(now)
+		Local hosted:TUIContext = widget._HostedUI()
+		If hosted Then
+			hosted._UpdateScrollMomentum(hosted.rootWidget, now)
+			If hosted.overlayWidget Then hosted._UpdateScrollMomentum(hosted.overlayWidget, now)
+		End If
 		For Local child:TUIWidget = EachIn widget.uiChildren
 			_UpdateScrollMomentum(child, now)
 		Next
@@ -7573,14 +7768,18 @@ and focus indicator. Clipping containers narrow the Graphics2D viewport.
 inside the active overlay when one is present.
 	End Rem
 	Method _CanFocus:Int(widget:TUIWidget)
-		If Not widget Or Not widget.Focusable() Or Not widget.Enabled() Or Not widget.Visible() Then Return False
-		If overlayWidget And Not _IsDescendant(widget, overlayWidget) Then Return False
-		Local parent:TUIContainer = widget.Parent()
-		While parent
-			If Not parent.Enabled() Or Not parent.Visible() Then Return False
-			parent = parent.Parent()
+		If Not widget Or Not widget.Focusable() Then Return False
+		Local current:TUIWidget = widget
+		Local belongs:Int
+		While current
+			If Not current.Enabled() Or Not current.Visible() Then Return False
+			Local owner:TUIContext = current.Context()
+			If Not owner Then Return False
+			If owner = Self Then belongs = True
+			If owner.overlayWidget And Not current.Parent() And current <> owner.overlayWidget Then Return False
+			current = current._InputParent()
 		Wend
-		Return True
+		Return belongs
 	End Method
 
 	Rem
@@ -7610,7 +7809,7 @@ inside the active overlay when one is present.
 				ClearFocus()
 				Return
 			End If
-			current = current.Parent()
+			current = current._InputParent()
 		Wend
 	End Method
 
@@ -7625,13 +7824,22 @@ inside the active overlay when one is present.
 	End Rem
 	Method _NextTreeWidget:TUIWidget(widget:TUIWidget, root:TUIWidget, enabledOnly:Int = False)
 		If Not widget Or Not root Then Return Null
+		Local hosted:TUIContext = widget._HostedUI()
+		If hosted Then
+			If hosted.overlayWidget Then Return hosted.overlayWidget
+			Return hosted.rootWidget
+		End If
 		For Local child:TUIWidget = EachIn widget.uiChildren
 			If child.Visible() And (Not enabledOnly Or child.Enabled()) Then Return child
 		Next
 		Local current:TUIWidget = widget
 		While current And current <> root
 			Local parent:TUIContainer = current.Parent()
-			If Not parent Then Return Null
+			If Not parent Then
+				current = current._InputParent()
+				If Not current Then Return Null
+				Continue
+			End If
 			Local foundCurrent:Int
 			For Local sibling:TUIWidget = EachIn parent.uiChildren
 				If foundCurrent Then
@@ -7654,6 +7862,11 @@ inside the active overlay when one is present.
 	End Rem
 	Method _HitTest:TUIWidget(widget:TUIWidget, x:Int, y:Int)
 		If Not widget Or Not widget.Contains(x, y) Then Return Null
+		Local hosted:TUIContext = widget._HostedUI()
+		If hosted Then
+			If Not widget.Enabled() Or Not widget._MapToContent(x, y) Then Return Null
+			Return hosted.HitTest(x, y)
+		End If
 		For Local index:Int = widget.uiChildren.Length - 1 To 0 Step -1
 			Local found:TUIWidget = _HitTest(widget.uiChildren[index], x, y)
 			If found Then Return found

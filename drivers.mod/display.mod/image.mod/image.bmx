@@ -21,6 +21,9 @@ Import "native/embedded_display_image_raster.c"
 Private
 
 Extern "C"
+	Function _SampleOpaque565(dst:Byte Ptr, stride:Int, bigEndian:Int, columns:Int, rows:Int, ..
+		src:Byte Ptr, srcStride:Int, srcFormat:Int, width:Int, height:Int, u:Long, v:Long, ..
+		c:Int, s:Int, flags:Int, key:UInt) = "bmx_embedded_sample_opaque565"
 	Function _DisplayBlitMono1:Int(targetPixels:Byte Ptr, targetStride:Int, ..
 		targetWidth:Int, targetHeight:Int, sourcePixels:Byte Ptr, sourceStride:Int, ..
 		sourceWidth:Int, sourceHeight:Int, sourceFormat:Int, destinationX:Int, destinationY:Int, ..
@@ -141,6 +144,7 @@ End Rem
 Type TEmbeddedImage Final
 	Private
 	Field data:Byte Ptr
+	Field rasterOwner:TDisplayBuffer
 	Field dataLength:Int
 	Field imageWidth:Int
 	Field imageHeight:Int
@@ -155,6 +159,25 @@ Type TEmbeddedImage Final
 	Field rleDataOffset:Int
 
 	Public
+	Rem
+	bbdoc: Creates a zero-copy image view of a persistent RGB565 raster.
+	about: Pixel edits are visible immediately. Keep dimensions, stride and storage
+	address fixed while using the view. The image retains the buffer. External
+	pixel storage remains the caller's responsibility.
+	End Rem
+	Function FromRGB565Buffer:TEmbeddedImage(buffer:TDisplayBuffer)
+		If Not buffer Or buffer.Format() <> DisplayPixelFormatRGB565 Or Not buffer.Pixels() Then Return Null
+		Local image:TEmbeddedImage = New TEmbeddedImage
+		image.rasterOwner = buffer
+		image.data = buffer.Pixels()
+		image.dataLength = buffer.Size()
+		image.imageWidth = buffer.Width()
+		image.imageHeight = buffer.Height()
+		image.imageFormat = buffer.Format()
+		image.pixelStride = buffer.Stride()
+		Return image
+	End Function
+
 	Rem
 	bbdoc: Opens an EBI1 image held in persistent memory.
 	param: A pointer to the first byte of EBI1 image data.
@@ -434,6 +457,8 @@ Type TEmbeddedImage Final
 		If x1 > clipX1 Then x1 = clipX1
 		If y1 > clipY1 Then y1 = clipY1
 		If x0 >= x1 Or y0 >= y1 Then Return
+		If colorKey <> EmbeddedImageColorKeyDisabled And TryOpaqueSamples(target, sourceX, sourceY, width, height, ..
+				x, y, 0, 0, 65536, 0, x0, y0, x1, y1, tint, drawFlags, opacity, colorKey) Then Return
 		If imageEncoding = EmbeddedImageEncodingRLE Then
 			For Local py:Int = y0 Until y1
 				Local sourceRow:Int = py - y
@@ -586,7 +611,74 @@ Type TEmbeddedImage Final
 		Next
 	End Method
 
+	Rem
+	bbdoc: Samples a rotated source region into a half-open destination rectangle.
+	about: Graphics2D supplies the inverse transform steps in signed 16.16 units.
+	End Rem
+	Method DrawRotatedSamples(target:TDisplayBuffer, sourceX:Int, sourceY:Int, width:Int, height:Int, ..
+			x:Int, y:Int, pivotX:Int, pivotY:Int, c:Int, s:Int, left:Int, top:Int, right:Int, bottom:Int, ..
+			tint:UInt, drawFlags:Int, opacity:Int, colorKey:UInt)
+		If Not target Or opacity <= 0 Or width <= 0 Or height <= 0 Or sourceX < 0 Or sourceY < 0 Or ..
+				sourceX > imageWidth - width Or sourceY > imageHeight - height Then Return
+		left = Max(0, left)
+		top = Max(0, top)
+		right = Min(target.Width(), right)
+		bottom = Min(target.Height(), bottom)
+		If TryOpaqueSamples(target, sourceX, sourceY, width, height, x, y, pivotX, pivotY, ..
+				c, s, left, top, right, bottom, tint, drawFlags, opacity, colorKey) Then Return
+		' Keep the half-pixel rounding bias in the accumulator. Reject before narrowing.
+		Local dx:Long = Long(left) - x
+		Local dy:Long = Long(top) - y
+		Local rowU:Long = Long(pivotX) * 65536 + 32768 + dx * c + dy * s
+		Local rowV:Long = Long(pivotY) * 65536 + 32768 - dx * s + dy * c
+		Local endU:Long = Long(width) * 65536
+		Local endV:Long = Long(height) * 65536
+		For Local py:Int = top Until bottom
+			Local u:Long = rowU, v:Long = rowV
+			For Local px:Int = left Until right
+				If u >= 0 And u < endU And v >= 0 And v < endV Then
+					Local sx:Int = Int(u Shr 16), sy:Int = Int(v Shr 16)
+					If drawFlags & EmbeddedImageDrawFlipX Then sx = width - 1 - sx
+					If drawFlags & EmbeddedImageDrawFlipY Then sy = height - 1 - sy
+					DrawPixel(target, px, py, sourceX + sx, sourceY + sy, tint, opacity, colorKey)
+				End If
+				u :+ c
+				v :- s
+			Next
+			rowU :+ s
+			rowV :+ c
+		Next
+	End Method
+
 	Private
+	Method TryOpaqueSamples:Int(target:TDisplayBuffer, sourceX:Int, sourceY:Int, width:Int, height:Int, ..
+			x:Int, y:Int, pivotX:Int, pivotY:Int, c:Int, s:Int, left:Int, top:Int, right:Int, bottom:Int, ..
+			tint:UInt, drawFlags:Int, opacity:Int, colorKey:UInt)
+		If opacity < 255 Or tint <> $ffffff Or HasMask() Or ..
+				(imageFormat <> DisplayPixelFormatRGB888 And imageFormat <> DisplayPixelFormatRGB565) Then Return False
+		Local wx:Int, wy:Int
+		Local raster:TDisplayBuffer = target.RasterWindow(wx, wy)
+		If Not raster Then Return False
+		Local format:Int = raster.Format()
+		If format <> DisplayPixelFormatRGB565 And format <> DisplayPixelFormatRGB565BE Then Return False
+		Local dst:Byte Ptr = raster.Pixels()
+		If Not dst Then Return False
+		left = Max(left, wx)
+		top = Max(top, wy)
+		right = Min(Long(right), Long(wx) + raster.Width())
+		bottom = Min(Long(bottom), Long(wy) + raster.Height())
+		If left >= right Or top >= bottom Then Return True
+		Local dx:Long = Long(left) - x, dy:Long = Long(top) - y
+		Local u:Long = Long(pivotX) * 65536 + 32768 + dx * c + dy * s
+		Local v:Long = Long(pivotY) * 65536 + 32768 - dx * s + dy * c
+		Local stride:Int = raster.Stride()
+		Local pixelBytes:Int = DisplayPixelFormatBits(imageFormat) / 8
+		_SampleOpaque565(dst + (top - wy) * stride + (left - wx) * 2, stride, format = DisplayPixelFormatRGB565BE, ..
+			right - left, bottom - top, data + pixelOffset + sourceY * pixelStride + sourceX * pixelBytes, ..
+			pixelStride, imageFormat, width, height, u, v, c, s, drawFlags, colorKey)
+		Return True
+	End Method
+
 	Method DrawRLERow(target:TDisplayBuffer, targetY:Int, x0:Int, x1:Int, sourceY:Int, ..
 			sourceX:Int, sourceWidth:Int, destinationX:Int, destinationWidth:Int, ..
 			flipX:Int, tint:UInt, opacity:Int, colorKey:UInt)

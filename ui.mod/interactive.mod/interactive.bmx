@@ -189,10 +189,7 @@ Type TUITouchInput Extends TUIInputBinding Final
 		pendingTrack = False
 		pendingTrackWidget = Null
 		If Not target Or target <> pressedWidget Then Return
-		If Not target._TrackPointer(x, y) Then
-			pressedArmed = target.Contains(x, y)
-			target._SetPressed(pressedArmed)
-		End If
+		_Track(target, x, y)
 	End Method
 
 	Rem
@@ -248,8 +245,10 @@ Type TUITouchInput Extends TUIInputBinding Final
 				End If
 				If Not target And Not touchScroll Then Return
 				pressedContact = event.data
-				touchStartY = y
-				touchLastY = y
+				Local scrollX:Int = x, scrollY:Int = y
+				If touchScroll Then touchScroll.Context()._MapInputPoint(ui, scrollX, scrollY)
+				touchStartY = scrollY
+				touchLastY = scrollY
 				touchScrolled = False
 				If touchScroll Then touchScroll._BeginDrag(UInt(MilliSecs()))
 				If target And target.Enabled() Then
@@ -257,11 +256,14 @@ Type TUITouchInput Extends TUIInputBinding Final
 					pressedWidget = target
 					pressedArmed = True
 					target._SetPressed(True)
+					target.Context()._MapInputPoint(ui, x, y)
 					target._BeginPointer(x, y)
 				End If
 			Case EVENT_TOUCHMOVE
 				If pressedContact = event.data Then
-					If touchScroll And (touchScrolled Or Abs(y - touchStartY) >= UIScrollDragThreshold) Then
+					Local scrollX:Int = x, scrollY:Int = y
+					If touchScroll Then touchScroll.Context()._MapInputPoint(ui, scrollX, scrollY)
+					If touchScroll And (touchScrolled Or Abs(scrollY - touchStartY) >= UIScrollDragThreshold) Then
 						If Not touchScrolled Then
 							touchScrolled = True
 							pressedArmed = False
@@ -270,17 +272,16 @@ Type TUITouchInput Extends TUIInputBinding Final
 							If pressedWidget Then pressedWidget._SetPressed(False)
 						End If
 						Local now:UInt = UInt(MilliSecs())
-						touchScroll._DragBy(touchLastY - y, now)
-						touchLastY = y
+						touchScroll._DragBy(touchLastY - scrollY, now)
+						touchLastY = scrollY
 					Else If pressedWidget Then
 						If coalescePointerMoves Then
 							pendingTrackWidget = pressedWidget
 							pendingTrackX = x
 							pendingTrackY = y
 							pendingTrack = True
-						Else If Not pressedWidget._TrackPointer(x, y) Then
-							pressedArmed = pressedWidget.Contains(x, y)
-							pressedWidget._SetPressed(pressedArmed)
+						Else
+							_Track(pressedWidget, x, y)
 						End If
 					End If
 				End If
@@ -290,15 +291,18 @@ Type TUITouchInput Extends TUIInputBinding Final
 					Local target:TUIWidget = pressedWidget
 					Local activate:Int
 					If target Then
-						If Not touchScrolled Then
+						If Not touchScrolled And target.Context() Then
 							' The release coordinate is newer than any retained movement.
 							' Drop the intermediate sample and apply only the final state.
 							pendingTrackWidget = Null
 							pendingTrack = False
+							Local onTarget:Int = target.Context() = ui Or ui.HitTest(x, y) = target
+							Local inside:Int = target.Context()._MapInputPoint(ui, x, y)
 							target._TrackPointer(x, y)
+							activate = inside And onTarget
 						End If
 						target._EndPointer()
-						activate = Not touchScrolled And pressedArmed And target.Contains(x, y) And target.Enabled()
+						activate = activate And Not touchScrolled And pressedArmed And target.Contains(x, y) And target.Enabled()
 						target._SetPressed(False)
 					End If
 					pressedWidget = Null
@@ -314,6 +318,15 @@ Type TUITouchInput Extends TUIInputBinding Final
 	End Method
 
 	Private
+	Method _Track(target:TUIWidget, x:Int, y:Int)
+		If Not target.Context() Then Return
+		Local inside:Int = target.Context()._MapInputPoint(ui, x, y)
+		If Not target._TrackPointer(x, y) Then
+			pressedArmed = inside And target.Contains(x, y)
+			target._SetPressed(pressedArmed)
+		End If
+	End Method
+
 	Method _Activate(target:TUIWidget, x:Int, y:Int)
 		If target Then target._ActivatePointer(x, y)
 	End Method

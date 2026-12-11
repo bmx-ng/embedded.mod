@@ -985,3 +985,460 @@ pass at each speed, the demo runs continuously with changed-row DMA at
 
 [Demo source](../../tests/hardware/display/sharpmemory_parallax.bmx) ·
 [Board capture](results/esp32_p4_nano_sharp_parallax_2026-12-03.log).
+
+### Korvo coverage fonts and antialiased geometry at -O2
+
+The S31 ran at 320 MHz with two 800×480 RGB565 PSRAM scanout buffers
+and one swap per update. Each pass began immediately after VSYNC. The launcher
+checks the bounds of all 18 widgets across all four Embedded.UI modes. The
+scene, update sequence and seven measured samples per case match the earlier
+dashboard. Embedded.UI submitted a mean 106,769 dirty pixels per tick and
+LVGL 115,575. Full redraws submitted 384,000 pixels.
+
+| Mode | Tick render ms | Tick total ms | Full render ms | Full total ms |
+| --- | ---: | ---: | ---: | ---: |
+| Embedded.UI, bitmap and aliased shapes | 12.26 | 36.07 | 21.88 | 43.98 |
+| Embedded.UI, bitmap and smooth shapes | 18.32 | 36.09 | 29.54 | 72.24 |
+| Embedded.UI, four-bit text and smooth shapes | 19.63 | 36.10 | 32.81 | 72.25 |
+| Embedded.UI, four-bit text, smooth shapes and PPA fills | 18.19 | 36.23 | 27.19 | 72.26 |
+| LVGL 9.3, same four-bit glyphs | 31.21 | 63.81 | 47.30 | 72.58 |
+
+With both quality options, all seven Embedded.UI ticks met the first ~28.25 ms
+refresh boundary. All seven full redraws crossed it. Total time includes the
+swap and preserving the dirty bounding box in the next back buffer.
+Incremental frames matched forced full redraws for every case and renderer.
+Each captured PNG independently decodes to its board-reported RGB565 hash.
+
+The four-bit glyphs come from area-filtering Spleen 32×64 to the dashboard's
+native 15×24 and 20×32 cells. Together the two printable ASCII EBF2 assets use
+51,744 bytes in flash. The text and gauge look close to LVGL in the captures.
+The gauge's solid ring removes the gaps in the segmented bitmap version.
+Widget styling, lamp outlines and exact chart geometry still differ.
+
+The first smoothed implementation interpolated lines using floating point
+and evaluated radial and angular coverage per pixel. On the same board it
+averaged 21.07 ms per tick and 35.98 ms per full redraw with four-bit text.
+The final path advances integer line coverage, batches the chart polyline
+and emits opaque arc spans without reading the destination. The RGB565 text loop skips transparent nibble pairs and uses aligned
+16-bit reads and writes where possible. The overall measured difference was
+1.44 ms per tick and 3.17 ms per full redraw. Build layout
+also affects these small differences, as the control timings show. Both
+implementations produced the same hash for the captured full frame. Some
+intermediate frames differ at coverage-rounding boundaries.
+
+Use the existing LVGL staging command with the additional `--coverage` flag
+and build `coverage.bmx` in the stage. Use the board, heap and ESP-IDF
+performance optimisation settings from the paired -O2 comparison above.
+The serial capture labels 0 as bitmap, 1 as fully smoothed and 3 as smooth
+geometry with bitmap text. Mode 4 adds PPA fills to mode 1. Setup and the timed
+pass recorded 306 successful hardware fills. Every output hash matched mode 1.
+The 27.19 ms full render fits inside a refresh period, but the end-to-end timings
+still place all seven swaps at the following boundary. The timing does not
+isolate the exact handoff cutoff. Framebuffer capture runs outside the timers.
+Run `lvgl_korvo/capture_frames.py LOG OUTPUT_DIR` with Python on the raw UART
+log to decode and verify the PNGs.
+
+[Before optimisation](results/esp32_s31_korvo_1_2026-12-09_coverage_initial.log) ·
+[Before aligned RGB565 writes](results/esp32_s31_korvo_1_2026-12-09_coverage_before_word_writes.log) ·
+[Final board timings](results/esp32_s31_korvo_1_2026-12-09_coverage.log) ·
+[Matched crops](results/korvo_coverage_2026-12-09/comparison.png) ·
+[Bitmap](results/korvo_coverage_2026-12-09/bitmap.png) ·
+[Smoothed](results/korvo_coverage_2026-12-09/coverage.png) ·
+[LVGL](results/korvo_coverage_2026-12-09/lvgl.png).
+
+## Pivoted sprite rotation on the Korvo
+
+Build `pivot_needle_korvo.bmx` for `esp32_s31_korvo_1` with the 512 KiB
+PSRAM heap and ESP-IDF performance (-O2) settings used above. The scene draws
+a 9 × 89 RGB888 needle with a black colour key, an axle at (4, 78), a circle
+and a hub in a 181 × 181 region. It first draws into the PSRAM back buffer,
+clears it, then reconstructs the same region through a 24-row internal SRAM
+strip (38,400 bytes). It compares FNV-1a hashes over all 768,000 framebuffer
+bytes for each angle, then animates the needle on the panel.
+
+At 37.5°, both paths produced hash 1380385464. The needle draw took
+20.20 ms direct and 38.76 ms summed across strip callbacks. Drawing the
+complete dial region took 21.31 ms direct and 54.00 ms with strip replay and
+copies. Each timing is a single observation. Hashing, the preceding full
+clear and presentation are outside the timed update. The capture verifies
+the framebuffer before scanout.
+
+[Seven angles, framebuffer hashes and timings](results/esp32_s31_korvo_1_2026-12-10_pivot_needle.log)
+
+### Profiling the needle draw
+
+The updated launcher takes three samples per angle, checks each full and strip
+frame against the seven historical hashes, and runs three extra controls at
+37.5°. Use the same -O2 build settings. Medians in milliseconds on the S31:
+
+| 37.5° measurement | Before | After | Speedup |
+|---|---:|---:|---:|
+| Direct needle draw | 13.011 | 1.047 | 12.4× |
+| Needle summed across 24-row strips | 32.115 | 3.996 | 8.0× |
+| Direct dial update | 14.109 | 2.251 | 6.3× |
+| Strip dial update including copies | 47.298 | 20.092 | 2.4× |
+
+On the baseline, making every texel match the colour key took 5.848 ms
+direct and 15.625 ms across strips. An all-zero visibility mask, which exits
+before colour decoding, took 3.411 and 11.662 ms. Skipping the sprite call
+cost 0.001 and 0.011 ms inside the timer. The controls use separate assets
+and include method dispatch. Differences estimate groups of operations.
+The direct needle timings at 0° and 37.5° were within 0.44 ms of each other
+before optimization. The earlier 20.197 ms reading was one sample from the
+original launcher. The table compares runs of the same profiling launcher.
+
+The optimized path resolves the writable raster once per draw and performs
+sampling, key comparison, RGB565 packing and stores in one portable C loop.
+A strip exposes its storage origin and actual stride, so the sampler clips
+to that window. Unmasked, untinted, fully opaque RGB888 and RGB565 sources
+qualify, including colour-keyed images. Blending, indexed assets and rotated
+view adapters retain the general path. Hardware, display clocks, the strip
+capacity and the sampling rule are unchanged across the two profiling runs.
+The dial timings exclude hashing and VSYNC presentation.
+
+[Baseline samples and controls](results/esp32_s31_korvo_1_2026-12-10_pivot_profile_before.log) ·
+[Optimized samples and controls](results/esp32_s31_korvo_1_2026-12-10_pivot_profile_after.log)
+
+### Korvo strip background and replay costs
+
+At 37.5°, phase timers around the eight 24-row callbacks measured 2.97 ms
+clearing scratch storage and 2.57 ms drawing the uniform dial background.
+The outline took 1.88 ms, the hub 1.41 ms and the needle 3.85 ms. Preparing
+the clip and strip bounds took 1.24 ms. Saving and restoring state took
+0.30 and 0.40 ms respectively. Submission took 2.24 ms including 0.88 ms
+inside the copy. These are medians of three observations in a diagnostic
+build. Scene subtotals include their associated drawing-state calls.
+
+The launcher compares both background strategies in one -O2 firmware.
+It alternates their order between samples, clears the PSRAM destination
+before each reconstruction, and checks all 768,000 framebuffer bytes by hash
+against direct drawing and the saved result. With a solid background, the
+renderer initialises the strip to the dial colour and the scene draws the
+outline, needle and hub over it. Both paths copy the same 65,522 bytes.
+
+At 37.5° the median complete strip update fell from 20.627 to 17.918 ms
+(13.1%). The direct control took 2.120 ms. Across all seven angles the
+saving was 2.51–2.87 ms. Timings cover reconstruction and copying into
+the scanout back buffer and exclude hashing and VSYNC. The separate phase
+build used temporary timing probes inside the replay loop. Its absolute
+frame times differ from the paired build.
+
+[Replay phase measurements](results/esp32_s31_korvo_1_2026-12-10_replay_phases.log) ·
+[Paired solid-background timings and hashes](results/esp32_s31_korvo_1_2026-12-10_replay_background.log)
+
+### Moving and rotating sprite damage on the Korvo
+
+Build `sprite_damage_korvo.bmx` for the S31 Korvo-1 with the 512 KiB PSRAM
+heap and ESP-IDF performance optimisation (-O2). The launcher first renders
+each pose from scratch and hashes the entire 800 × 480 RGB565 frame. It then
+starts each strategy from the same initial frame and applies seven consecutive
+transitions. They include a small tick, large rotations, translation and a
+359° to 1° wrap. The dial background and outline, colour-keyed needle and hub
+are repainted in painter order under each clip.
+
+Each update starts just after a VSYNC, plans damage, renders directly or via
+one 24-row SRAM strip, and submits one preserving swap. The hash check on the
+synchronized back buffer runs after timing. All 126 timed updates matched
+their per-pose reference. The stationary-centre 0°, 37.5° and 90° poses also
+matched the earlier needle benchmark hashes.
+
+Medians of three runs per strategy are shown below. Pixels count the unique
+area requested. Rendering two overlapping rectangles replays the overlap
+twice, which is reflected in the measured strip-copy bytes. Direct rendering
+writes to PSRAM in place. Render times exclude planning and presentation;
+total times include both and the driver's post-swap back-buffer preservation.
+
+| Transition | Strategy | Pixels | Strip-copy bytes | Direct render / total (ms) | Strip render / total (ms) |
+|---|---|---:|---:|---:|---:|
+| 0° → 1.2° | Full dial | 32,761 | 65,522 | 2.04 / 29.25 | 17.07 / 29.23 |
+| | Separate | 979 | 3,560 | 2.65 / 27.63 | 17.58 / 27.63 |
+| | Merged | 979 | 1,958 | 1.44 / 27.64 | 9.02 / 27.64 |
+| 90°, move (−12,+150) | Full dial | 32,761 | 65,522 | 2.23 / 29.23 | 16.11 / 29.22 |
+| | Separate | 1,602 | 3,204 | 2.29 / 28.39 | 5.52 / 28.39 |
+| | Merged | 16,059 | 32,118 | 1.84 / 28.38 | 13.36 / 28.38 |
+
+For the small tick the two boxes cover many of the same rows, so merging
+avoids replaying four strips twice. For the large translation the horizontal
+needle occupies two short, widely separated bands. Separate rectangles avoid
+replaying strips between them. Direct rendering still favoured one merged
+draw for that move. These observations depend on both the damage geometry
+and the cost of invoking the scene. The public bounds query allows either
+policy. The existing bounded dirty tracker keeps its normal merge rules.
+
+The Korvo RGB driver preserves the enclosing dirty rectangle in the alternate
+PSRAM buffer after a swap. For the large translation that adds 32,118 bytes
+of PSRAM-to-PSRAM copying for either damage-only strategy, separate from the
+strip-copy column. All measured updates completed on the next refresh,
+with total times of 27.58–29.25 ms across the run.
+
+[All seven transitions, timings and framebuffer hashes](results/esp32_s31_korvo_1_2026-12-10_sprite_damage.log)
+
+### Choosing sprite damage automatically
+
+Strategy 3 in `sprite_damage_korvo.bmx` uses `TSpriteDamagePlan`. It scores
+one enclosing rectangle and two separate footprints by their submitted area
+plus a fixed budget for each scene replay. The launcher uses 32,768 equivalent
+pixels per direct replay and 4,096 per 24-row strip replay. These are estimates
+chosen for this dial from the preceding forced-strategy measurements. They
+are workload parameters supplied by the application.
+
+The paired -O2 run retained all seven transitions, three samples, both PSRAM
+scanout buffers and one preserving VSYNC swap per update. It ran the three
+forced strategies and the planner in the same firmware. Before each frame
+the launcher calls CollectObjects() outside the timer and waits for VSYNC.
+This limits timing changes from allocating serial report strings between
+frames. Compare columns within this run. All 168 full-frame hashes also
+matched the preceding run.
+
+| Transition | Path | Full render | Separate render | Merged render | Automatic render | Automatic plan / total |
+|---|---|---:|---:|---:|---:|---:|
+| 0° → 1.2° | Direct | 1.55 ms | 1.77 ms | 1.03 ms | 0.99 ms | 0.36 / 27.63 ms |
+| | 24 rows | 9.47 ms | 8.87 ms | 4.80 ms | 4.62 ms | 0.38 / 27.63 ms |
+| 90°, move (−12,+150) | Direct | 1.59 ms | 1.48 ms | 1.25 ms | 1.23 ms | 0.29 / 28.34 ms |
+| | 24 rows | 8.79 ms | 2.98 ms | 7.35 ms | 2.85 ms | 0.36 / 28.34 ms |
+
+Values are medians of three. The automatic policy merged every direct update.
+For strips it merged poses 1, 2, 3 and 7 and split poses 4, 5 and 6. On each
+of the 14 path/transition combinations it picked the strategy with the lower
+forced median render time. A given choice runs the same drawing operations
+as its forced counterpart. Small timing differences reflect run variation.
+The planning column includes both bounds queries, clipping, scoring, and
+reading the output rectangles for the benchmark. The strip copied 1,958
+bytes for the small tick and 3,204 for the large move. The RGB driver's
+post-swap preservation still copies the enclosing region.
+
+[Paired timings, decisions, bytes and hashes](results/esp32_s31_korvo_1_2026-12-10_sprite_scheduler.log)
+
+### Opaque panel culling in retained command lists
+
+Build `retained_occlusion_korvo.bmx` at -O2 for the S31 Korvo-1 with the
+512 KiB PSRAM heap. The 320 × 176 scene has two clipped gauges with gradient
+backgrounds, antialiased arcs and lines, and scaled bitmap labels. Two solid
+panels either cover the gauges or sit below them. All lists record the same
+15 commands. The opt-in list reserves two cover slots. Before each sample
+the launcher records the list again, collects outside timing, and times
+preparation separately. Paired runs alternate which list draws first.
+
+| Scene | Path | Default render | Prepared render | Prepared commands |
+|---|---|---:|---:|---:|
+| Gauges covered | Direct PSRAM | 10.019 ms | 2.393 ms | 5 |
+| Gauges covered | 24-row SRAM strip and copy | 24.434 ms | 10.863 ms | 5 |
+| Gauges visible | Direct PSRAM | 9.628 ms | 9.732 ms | 15 |
+| Gauges visible | 24-row SRAM strip and copy | 24.377 ms | 24.536 ms | 15 |
+
+Medians of five samples. The 15-slot lists used 2,832 and 2,976 arena bytes
+at creation. The preparation call on the enabled list took 0.067–0.077 ms
+across the four medians. Allocation counts stayed constant through preparation
+and rendering. The table measures replay before the swap. Total updates,
+including VSYNC and preserving the back buffer, took 29.57–30.07 ms.
+All 40 back-buffer hashes matched the default direct path for the respective
+scene (925334661 covered, 783678341 visible). The no-overlap control had no
+commands to omit and gained no render time.
+
+[Paired timings, allocation sizes and framebuffer hashes](results/esp32_s31_korvo_1_2026-12-10_retained_occlusion.log)
+
+## Opaque dashboard overlay on the S31 Korvo-1
+
+Build `ui_overlay_korvo.bmx` for `esp32_s31_korvo_1` at -O2 with a 512 KiB PSRAM heap. The benchmark uses the dashboard tick and full redraw from `ui_frame_benchmark_core.bmx`. A rectangular overlay covers the gauge while the gauge, chart, progress and status indicators continue to update. Each configuration starts from a fresh dashboard and measures five frames after two warmups per workload.
+
+Both paths use the same two 800×480 RGB565 PSRAM scanout buffers. The strip path draws into 24 SRAM rows (38,400 bytes) and copies each strip into the back buffer. Timing starts after VSYNC. Render includes strip copies, and total includes preparing the update and presenting it with one preserving swap. Framebuffer hashing runs outside the timer.
+
+| Overlay | Path | Update | Render off (ms) | Render on (ms) | Total off (ms) | Total on (ms) |
+|---|---|---|---:|---:|---:|---:|
+| Absent | Direct | dashboard tick | 14.605 | 14.632 | 35.621 | 36.995 |
+| Absent | Direct | full redraw | 20.907 | 20.943 | 42.851 | 45.514 |
+| Absent | 24-row strip | dashboard tick | 86.492 | 86.161 | 120.261 | 120.260 |
+| Absent | 24-row strip | full redraw | 139.804 | 139.535 | 184.115 | 158.529 |
+| Gauge covered | Direct | dashboard tick | 15.640 | 8.079 | 36.992 | 35.633 |
+| Gauge covered | Direct | full redraw | 22.182 | 15.268 | 45.520 | 42.845 |
+| Gauge covered | 24-row strip | dashboard tick | 90.601 | 38.119 | 121.656 | 63.757 |
+| Gauge covered | 24-row strip | full redraw | 146.852 | 67.759 | 186.776 | 99.343 |
+
+Times are medians. All 80 measured frames matched the dirty pixel count and full-frame FNV-1a hash of the corresponding direct run with culling disabled. The final full redraw hashed to 2894205518 with the overlay and 2189025493 without it. Dismissing the overlay restored 2189025493 on both paths.
+
+[Per-frame timings, dirty pixels and framebuffer hashes](results/esp32_s31_korvo_1_2026-12-10_ui_overlay.log)
+
+### Suppressing hidden widget invalidation
+
+The same launcher also runs the covered dashboard tick with paint culling
+enabled and compares hidden-damage suppression off and on. Both modes use the
+same model sequence, five measured ticks, two warmups and one preserving swap
+per tick. The suppression run dismisses the overlay immediately after the last
+tick. It checks the restored framebuffer against the uncovered dashboard.
+
+| Path | Median dirty pixels off → on | Median render off → on | Median total off → on |
+|---|---:|---:|---:|
+| Direct PSRAM | 104,504 → 74,760 | 8.483 → 7.358 ms | 35.632 → 35.646 ms |
+| 24-row SRAM strip | 104,504 → 74,760 | 39.000 → 29.142 ms | 63.751 → 63.750 ms |
+
+Each measured tick saved 29,744 dirty pixels. All five per-tick hashes matched
+the baseline on both paths. After dismissal both paths restored 2189025493.
+The shorter render left more time before presentation at VSYNC. Median total
+update time was essentially unchanged.
+
+[Per-tick measurements and dismissal hashes](results/esp32_s31_korvo_1_2026-12-10_overlay_damage.log)
+
+### Overlay covering the right half of the gauge
+
+The half-width case (`visible=2`) positions the left edge of the overlay at
+the gauge midpoint and leaves the other dashboard widgets visible. Both paths
+use paint culling, the same deterministic ticks, -O2 and one preserving VSYNC
+swap per update. Medians cover five measured ticks after two warmups.
+
+| Path | Dirty pixels off → on | Render off → on (ms) | Total off → on (ms) |
+|---|---:|---:|---:|
+| Direct PSRAM | 104,504 → 89,632 | 16.331 → 15.010 | 35.643 → 37.006 |
+| 24-row SRAM strip | 104,504 → 89,632 | 95.502 → 89.357 | 121.665 → 120.294 |
+
+Trimming removed 14,872 pixels on every tick. All five per-tick framebuffer
+hashes matched the untrimmed direct reference on both paths. The last covered
+frame hashed to 714600734. Dismissal immediately after the tick restored
+2189025493, matching the dashboard rendered without an overlay.
+
+[Timing samples and dismissal hashes](results/esp32_s31_korvo_1_2026-12-10_overlay_trim.log)
+
+## Rotating a widget group on the S31 Korvo-1
+
+`ui_rotated_group_korvo.bmx` rotates a 128×96 RGB565 source containing a
+label and gauge in a 180×180 slot. Its reusable source costs 24 KiB for
+pixels. The program uses the existing two scanout buffers and one preserving
+swap per update on both the direct PSRAM path and the 24-row SRAM strip path.
+The six angles advance by 37.5° each. At 150° the gauge value also changes,
+which refreshes the source before compositing. Each row times one UI render
+(including strip copies) and hashes the whole framebuffer after presentation.
+
+At -O2, angle-only renders took 4.83–5.31 ms direct and 12.49–13.43 ms in
+strips. The combined gauge and angle change took 14.04 and 19.73 ms
+respectively. All six pairs of framebuffer hashes matched.
+
+[Per-angle render times and hashes](results/esp32_s31_korvo_1_2026-12-10_rotated_group.log)
+
+## Rotated slider update cadence on the S31 Korvo-1
+
+Build `ui_slider_profile_korvo.bmx` with the same release board settings as
+`ui_rotated_slider_korvo.bmx` (512 KiB managed heap in PSRAM, generated code
+at -Og, 100 Hz FreeRTOS tick). All three sliders have a 320×48 control,
+272-pixel track and screen center at (400, 197). Modes 0 and 1 use the same
+group layout at 37° and 0°. Mode 2 puts the slider directly in a row.
+
+Each pass reads the real GT1151 through PollSystem and substitutes a repeatable
+one-step contact movement. This measures one changing contact per loop with
+the normal coalescing, serial value message, status label update, preserving
+swap and Delay(5). Six warmups precede 32 checked moves per configuration.
+The contact coordinates are replayed. The physical touch scan interval and
+finger-to-light latency are outside this measurement.
+
+Normal presentation (`split=0`), arithmetic means in milliseconds:
+
+| Slider | Callback interval | Poll and touch dispatch¹ | UI render | Present | Delay | Submitted pixels |
+|---|---:|---:|---:|---:|---:|---:|
+| Group, 37° | 56.26 | 4.99 | 19.19 | 26.90 | 5.02 | 384,000 |
+| Group, 0° | 56.57 | 3.64 | 8.54 | 39.19 | 4.79 | 384,000 |
+| Direct, 0° | 28.14 | 3.27 | 4.92 | 14.55 | 5.02 | 40,960 |
+
+¹ Sum of `poll_us` and `dispatch_us`, including the callback and other
+pre-render UI work. For the 37° group, these comprise 1.90 ms in PollSystem
+(including 0.90 ms in the controller read) and 3.10 ms before Render
+(including 1.12 ms in the callback, of which 0.70 ms was serial printing).
+Layout accounted for 0.80 ms of render time. The callback interval spans
+successive loops. Loop time is separately recorded in the log.
+
+The group invalidates its whole slot when its slider changes. The outer column
+stretches the slot across the 800-pixel width. At 330 rows it already exceeds
+the Graphics2D 60% threshold for a full-frame present. Turning the group to
+0° reduced rendering by 10.65 ms but both presentations landed about two
+refresh periods apart. The direct slider ran about one refresh apart.
+
+In a second pass (`split=1`), the benchmark times a synchronized discard
+swap and immediately reproduces the driver's row copy into the new back
+buffer. The RGB scanout window is full-screen in both passes for these
+inputs. The normal path uses the driver's own preserving operation.
+
+| Slider | Swap including wait (ms) | Preservation copy (ms) | Pixels copied |
+|---|---:|---:|---:|
+| Group, 37° | 14.33 | 16.70 | 384,000 |
+| Group, 0° | 19.61 | 16.64 | 384,000 |
+| Direct, 0° | 6.49 | 7.26 | 176,800 |
+
+Wait time depends on when rendering finishes relative to scanout. These are
+measurements from the second pass. The ordinary slider and label submit two
+dirty regions, and the RGB driver preserves their enclosing rectangle.
+Both passes finished with framebuffer hash 3564575189 for 37° and
+1091541841 for both horizontal sliders.
+
+[Per-update microseconds, damage counts and completion hashes](results/esp32_s31_korvo_1_2026-12-10_slider_profile.log)
+
+### Mapping slider damage through the group rotation
+
+The paired run used the same launcher, status label, 100 Hz tick, -Og build
+and preserving two-buffer presentation as the cadence profile. The baseline
+used the whole-slot renderer at `d449b0a` with the additional hash pass.
+The new renderer invalidates the slider's swept thumb bounds in the cached
+source and maps the source damage into its layout slot using the rotated
+image sampler's conservative bounds. The zero-degree path translates the
+source rectangle directly.
+
+| Group | Mean dirty pixels, before → after | Mean render (ms) | Mean update loop (ms) | Mean callback interval (ms) |
+|---|---:|---:|---:|---:|
+| 37° | 384,000 → 29,815 | 19.18 → 9.48 | 56.31 → 42.86 | 56.26 → 42.51 |
+| 0° | 384,000 → 27,747 | 8.46 → 4.84 | 56.28 → 28.14 | 56.57 → 28.45 |
+
+Each mean covers 32 normal-path value changes after six warmups. Update loop
+time includes polling, presentation and the demo's Delay(5). The 800×32
+status label accounts for 25,600 of the remaining dirty pixels. The panel
+driver still preserves the enclosing rectangle of the label and thumb damage,
+averaging 164,000 pixels copied at 37° and 176,000 at 0°. At 37° half of the
+mapped callback intervals were about 30 ms and half were about 50–60 ms.
+
+In separate untimed-for-comparison sweeps, the full RGB565 framebuffer
+hash matched the corresponding baseline at every value from 14 through 51
+for each angle (76 pairs). Value 51 hashed to 3564575189 at 37° and
+1091541841 at 0°.
+
+[Paired per-update measurements and per-value framebuffer hashes](results/esp32_s31_korvo_1_2026-12-10_slider_damage.log)
+
+### Preserving sparse slider damage across two Korvo scanout buffers
+
+With the same mapped damage, the RGB driver now chooses between copying the
+submitted rectangles and copying their enclosing box after the swap.
+It estimates the work as copied pixels plus 16 pixel equivalents per row copy.
+This is a heuristic. Overlap counts once per copy, and a tie selects the box.
+The label and slider damage selected separate copies throughout the measured sweeps.
+
+| Group | Mean RGB565 pixels copied, before → after | Mean copy time (ms) | Mean callback interval (ms) |
+|---|---:|---:|---:|
+| 37° | 164,000 → 29,815 | 6.69 → 1.09 | 42.51 → 28.14 |
+| 0° | 176,000 → 27,747 | 7.25 → 1.00 | 28.45 → 28.14 |
+
+Both firmware runs used -Og, two 800×480 PSRAM buffers, the same VSYNC swap
+and 32 timed replay updates after six warmups. Callback intervals come from
+the ordinary preserving driver path. A separate diagnostic sweep times the
+copy after a discard swap using the same row-copy code and selected geometry.
+Copy counts use the chosen rectangles and include any overlap. The 0° case
+already averaged about 28 ms between callbacks with the demo delay and swap
+wait. The two render paths matched their respective pre-change framebuffer
+hashes at all 38 values (14–51) in a separate validation sweep.
+
+[Paired samples and per-value hashes](results/esp32_s31_korvo_1_2026-12-10_sparse_preserve.log)
+
+### Limiting status-label damage to changed text
+
+Paired sweeps used the same two-buffer sparse-copy driver, Korvo slider
+benchmark, -Og build, layout requests and 5 ms loop delay. The updated label
+compares the glyph and pen position in each string and invalidates the
+enclosing bitmap bounds of changed glyphs from both versions. The 800×32
+status label formerly dirtied 25,600 pixels per change. It averaged 720 in the
+32 measured updates, including changes to both digits at decade boundaries.
+
+| Group | Mean dirty pixels, before → after | Mean copy time (ms) | Mean callback interval (ms) |
+|---|---:|---:|---:|
+| 37° | 29,815 → 4,935 | 1.091 → 0.244 | 28.137 → 28.135 |
+| 0° | 27,747 → 2,867 | 0.997 → 0.166 | 28.136 → 28.134 |
+
+The normal presentation path supplied callback intervals and damage counts.
+The driver selected separate rectangles, so preserved pixels equalled dirty
+pixels. Copy times come from the matched diagnostic pass after the swap.
+Full-frame hashes matched the prior firmware for every slider value 14–51 at
+both angles in separate validation sweeps.
+
+[Paired samples and all framebuffer hashes](results/esp32_s31_korvo_1_2026-12-10_label_damage.log)
