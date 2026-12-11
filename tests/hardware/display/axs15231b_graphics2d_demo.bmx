@@ -5,8 +5,15 @@ Import Embedded.Drivers.Display.Fonts.Spleen.Size8x16
 Import Embedded.Graphics2D
 Import Embedded.System.Time
 Import "axs15231b_jc3248w535c_setup.bmx"
+Import "axs15231b_framebuffer.c"
 
-OpenJC3248W535CPanel()
+Extern "C"
+	Function AllocatePSRAMFrame:Byte Ptr() = "bmx_jc3248w535c_allocate_frame"
+End Extern
+
+Local framebuffer:Byte Ptr = AllocatePSRAMFrame()
+If Not framebuffer Then RuntimeError "JC3248W535C PSRAM framebuffer allocation failed"
+OpenJC3248W535CPanel(framebuffer, True)
 SetFont(Spleen8x16Font())
 
 Const Radius:Int = 20

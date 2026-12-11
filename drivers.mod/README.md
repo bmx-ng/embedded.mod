@@ -777,8 +777,12 @@ The labelled colours, orientation and complete borders were visually
 confirmed on the JC3248W535C at 10 MHz.
 
 The [Graphics2D animation](../tests/hardware/display/axs15231b_graphics2d_demo.bmx)
-uses the same build options and sends a complete frame each time the
-ball moves. Both fixtures leave the touch controller idle.
+sends a complete frame each time the ball moves. Build it with
+`bmk makeapp -r -l esp32 -board esp32s3_n16r8 -heap-region sram -heap 64k <fixture.bmx>`.
+It allocates the framebuffer in PSRAM and alternates between two 3,840-byte
+DMA strips in internal SRAM. At 10 MHz the original synchronous demo
+reported 5.7 fps. The queued-strip build reported 9.1 fps.
+Both fixtures leave the touch controller idle.
 
 ### MAX7219 SPI LED matrices
 

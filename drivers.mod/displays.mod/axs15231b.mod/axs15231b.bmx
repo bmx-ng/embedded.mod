@@ -44,20 +44,24 @@ Type TAXS15231BDisplay Extends TDisplay
 	Field displayHeight:Int
 	Field columnOffset:Int
 	Field transfer:Byte[]
+	Field alternateTransfer:Byte[]
 	Field initialized:Int
 
 	Public
 	Rem
 	bbdoc: Creates a display using an open QSPI bus.
 	about: QSPI frame transfers start at native row zero. Rotation is handled by the drawing API.
+	Double buffering overlaps preparation of the next strip with the current
+	DMA write. It requires a queued QSPI bus and DMA-accessible managed arrays.
 	End Rem
-	Function Create:TAXS15231BDisplay(bus:TQSPIBus, config:TAXS15231BConfig)
+	Function Create:TAXS15231BDisplay(bus:TQSPIBus, config:TAXS15231BConfig, doubleBuffered:Int = False)
 		If Not bus Or Not config Or config.width <= 0 Or config.height <= 0 Or ..
 				config.columnOffset < 0 Or Long(config.width) + config.columnOffset > 65536 Or ..
 				config.rowOffset <> 0 Or (config.memoryAccess & $20) Then Return Null
 		Local rowBytes:Int = config.width * 2
 		Local rowsPerTransfer:Int = Min(4092, bus.MaxTransferBytes()) / rowBytes
 		If rowsPerTransfer <= 0 Then Return Null
+		If doubleBuffered And (Not bus.SupportsQueuedQuad() Or (rowBytes & 3)) Then Return Null
 
 		Local display:TAXS15231BDisplay = New TAXS15231BDisplay
 		display.bus = bus
@@ -66,6 +70,7 @@ Type TAXS15231BDisplay Extends TDisplay
 		display.displayHeight = config.height
 		display.columnOffset = config.columnOffset
 		display.transfer = New Byte[rowsPerTransfer * rowBytes]
+		If doubleBuffered Then display.alternateTransfer = New Byte[display.transfer.length]
 		If Not display.SetOrientation(config.orientation) Then Return Null
 		Return display
 	End Function
@@ -139,20 +144,31 @@ Type TAXS15231BDisplay Extends TDisplay
 		Local rowBytes:Int = displayWidth * 2
 		Local rowsPerTransfer:Int = transfer.length / rowBytes
 		Local address:UInt = $2c00
+		Local staging:Byte[] = transfer
+		Local alternate:Byte[] = alternateTransfer
 		For Local firstRow:Int = 0 Until displayHeight Step rowsPerTransfer
 			Local rowCount:Int = Min(rowsPerTransfer, displayHeight - firstRow)
 			Local offset:Int
 			For Local row:Int = firstRow Until firstRow + rowCount
 				Local source:Byte Ptr = pixels + Long(row) * stride
 				For Local column:Int = 0 Until rowBytes Step 2
-					transfer[offset] = source[column + 1]
-					transfer[offset + 1] = source[column]
+					staging[offset] = source[column + 1]
+					staging[offset + 1] = source[column]
 					offset :+ 2
 				Next
 			Next
-			If Not bus.Write($32, address, Varptr transfer[0], offset, True) Then Return DisplayErrorGeneric
+			If alternate Then
+				If firstRow And Not bus.FinishWrite() Then Return DisplayErrorGeneric
+				If Not bus.BeginQuadWrite($32, address, staging, offset) Then Return DisplayErrorGeneric
+				Local completed:Byte[] = alternate
+				alternate = staging
+				staging = completed
+			Else
+				If Not bus.Write($32, address, Varptr staging[0], offset, True) Then Return DisplayErrorGeneric
+			End If
 			address = $3c00
 		Next
+		If alternate And Not bus.FinishWrite() Then Return DisplayErrorGeneric
 		Return True
 	End Method
 
