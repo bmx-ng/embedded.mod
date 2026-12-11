@@ -9,7 +9,7 @@ Import Embedded.Hardware.QSPI
 ' The LCD signals are wired on the Guition board.
 Const BacklightPin:UInt = 1
 
-Function OpenJC3248W535CPanel(pixels:Byte Ptr = Null, doubleBuffered:Int = False)
+Function OpenJC3248W535CPanel(pixels:Byte Ptr = Null, doubleBuffered:Int = False, format:Int = DisplayPixelFormatRGB565)
 	If Not GPIOInit(BacklightPin) Or Not GPIOSetOutput(BacklightPin) Then ..
 		RuntimeError "JC3248W535C backlight GPIO setup failed"
 
@@ -22,7 +22,7 @@ Function OpenJC3248W535CPanel(pixels:Byte Ptr = Null, doubleBuffered:Int = False
 
 	Local frame:TDisplayBuffer
 	If pixels Then
-		frame = TDisplayBuffer.CreateExternal(display.Width(), display.Height(), display.PreferredPixelFormat(), pixels)
+		frame = TDisplayBuffer.CreateExternal(display.Width(), display.Height(), format, pixels)
 	Else
 		frame = display.CreateBuffer()
 	End If

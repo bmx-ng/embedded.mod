@@ -779,9 +779,13 @@ confirmed on the JC3248W535C at 10 MHz.
 The [Graphics2D animation](../tests/hardware/display/axs15231b_graphics2d_demo.bmx)
 sends a complete frame each time the ball moves. Build it with
 `bmk makeapp -r -l esp32 -board esp32s3_n16r8 -heap-region sram -heap 64k <fixture.bmx>`.
-It allocates the framebuffer in PSRAM and alternates between two 3,840-byte
-DMA strips in internal SRAM. At 10 MHz the original synchronous demo
-reported 5.7 fps. The queued-strip build reported 9.1 fps.
+It retains the border and text in a PSRAM framebuffer, redrawing only
+the old and new positions of the ball. The framebuffer uses wire-order
+RGB565BE, so the driver can copy strips into the two 3,840-byte DMA
+buffers without swapping bytes. Every presentation still sends all 480
+rows in order. At 10 MHz on the JC3248W535C, the original synchronous
+demo reported 5.7 fps, queued strips reported 9.1 fps, and the retained
+RGB565BE scene reported 14.7–14.8 fps.
 Both fixtures leave the touch controller idle.
 
 ### MAX7219 SPI LED matrices

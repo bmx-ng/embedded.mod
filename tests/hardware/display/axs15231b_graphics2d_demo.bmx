@@ -13,8 +13,15 @@ End Extern
 
 Local framebuffer:Byte Ptr = AllocatePSRAMFrame()
 If Not framebuffer Then RuntimeError "JC3248W535C PSRAM framebuffer allocation failed"
-OpenJC3248W535CPanel(framebuffer, True)
+OpenJC3248W535CPanel(framebuffer, True, DisplayPixelFormatRGB565BE)
 SetFont(Spleen8x16Font())
+SetClsColor(0, 0, 0)
+Cls()
+SetColor(0, 200, 255)
+DrawRect(16, 52, 288, 396)
+SetColor(255, 255, 255)
+DrawText("JC3248W535C", 116, 20)
+DrawText("Dirty draw / full QSPI", 72, 457)
 
 Const Radius:Int = 20
 Const LeftLimit:Int = 40
@@ -30,13 +37,6 @@ Local backlightEnabled:Int
 Local started:ULong = MonotonicMilliseconds()
 
 While True
-	SetClsColor(0, 0, 0)
-	Cls()
-	SetColor(0, 200, 255)
-	DrawRect(16, 52, 288, 396)
-	SetColor(255, 255, 255)
-	DrawText("JC3248W535C", 116, 20)
-	DrawText("Full-frame QSPI", 100, 457)
 	SetColor(255, 205, 0)
 	FillCircle(x, y, Radius)
 	SetColor(255, 255, 255)
@@ -48,6 +48,9 @@ While True
 		backlightEnabled = True
 	End If
 
+	' Only the ball area changes. Its bounding box stays inside the fixed frame.
+	SetColor(0, 0, 0)
+	FillRect(x - Radius, y - Radius, Radius * 2 + 1, Radius * 2 + 1)
 	x :+ dx
 	y :+ dy
 	If x <= LeftLimit Or x >= RightLimit Then dx = -dx

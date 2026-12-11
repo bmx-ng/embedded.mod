@@ -125,13 +125,13 @@ Type TAXS15231BDisplay Extends TDisplay
 	End Method
 
 	Rem
-	bbdoc: Presents a complete RGB565 frame if the requested rectangle intersects it.
+	bbdoc: Presents a complete RGB565 or RGB565BE frame if the requested rectangle intersects it.
 	End Rem
 	Method PresentPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, x:Int, y:Int, width:Int, height:Int) Override
 		If Not initialized Or Not pixels Or stride < displayWidth * 2 Or width <= 0 Or height <= 0 Or ..
 				x >= displayWidth Or y >= displayHeight Or Long(x) + width <= 0 Or Long(y) + height <= 0 Then ..
 			Return DisplayErrorInvalidArgument
-		If format <> DisplayPixelFormatRGB565 Then Return DisplayErrorUnsupportedFormat
+		If format <> DisplayPixelFormatRGB565 And format <> DisplayPixelFormatRGB565BE Then Return DisplayErrorUnsupportedFormat
 
 		Local lastColumn:Int = columnOffset + displayWidth - 1
 		Local columns:Byte[4]
@@ -148,23 +148,17 @@ Type TAXS15231BDisplay Extends TDisplay
 		Local alternate:Byte[] = alternateTransfer
 		For Local firstRow:Int = 0 Until displayHeight Step rowsPerTransfer
 			Local rowCount:Int = Min(rowsPerTransfer, displayHeight - firstRow)
-			Local offset:Int
-			For Local row:Int = firstRow Until firstRow + rowCount
-				Local source:Byte Ptr = pixels + Long(row) * stride
-				For Local column:Int = 0 Until rowBytes Step 2
-					staging[offset] = source[column + 1]
-					staging[offset + 1] = source[column]
-					offset :+ 2
-				Next
-			Next
+			Local length:Int = rowCount * rowBytes
+			Local source:Byte Ptr = pixels + Long(firstRow) * stride
+			PackStrip(Varptr staging[0], source, stride, rowBytes, rowCount, format)
 			If alternate Then
 				If firstRow And Not bus.FinishWrite() Then Return DisplayErrorGeneric
-				If Not bus.BeginQuadWrite($32, address, staging, offset) Then Return DisplayErrorGeneric
+				If Not bus.BeginQuadWrite($32, address, staging, length) Then Return DisplayErrorGeneric
 				Local completed:Byte[] = alternate
 				alternate = staging
 				staging = completed
 			Else
-				If Not bus.Write($32, address, Varptr staging[0], offset, True) Then Return DisplayErrorGeneric
+				If Not bus.Write($32, address, Varptr staging[0], length, True) Then Return DisplayErrorGeneric
 			End If
 			address = $3c00
 		Next
@@ -173,6 +167,27 @@ Type TAXS15231BDisplay Extends TDisplay
 	End Method
 
 	Private
+	Function PackStrip(destination:Byte Ptr, source:Byte Ptr, stride:Int, rowBytes:Int, rows:Int, format:Int)
+		If format = DisplayPixelFormatRGB565BE Then
+			If stride = rowBytes Then
+				MemCopy(destination, source, Size_T(rowBytes * rows))
+			Else
+				For Local row:Int = 0 Until rows
+					MemCopy(destination + row * rowBytes, source + Long(row) * stride, Size_T(rowBytes))
+				Next
+			End If
+			Return
+		End If
+		For Local row:Int = 0 Until rows
+			Local input:Byte Ptr = source + Long(row) * stride
+			Local output:Byte Ptr = destination + row * rowBytes
+			For Local column:Int = 0 Until rowBytes Step 2
+				output[column] = input[column + 1]
+				output[column + 1] = input[column]
+			Next
+		Next
+	End Function
+
 	Method Command:Int(command:Byte, data:Byte Ptr = Null, length:Int = 0)
 		Return bus.Write($02, (UInt(command) & $ff) Shl 8, data, length, False)
 	End Method
