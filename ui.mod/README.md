@@ -497,3 +497,81 @@ recorded in [DESIGN.md](DESIGN.md).
 Scrolling invalidates the scroll viewport because its children move. Keep list
 viewports and item decoration proportionate to the display and update rate.
 Momentum itself uses only integer arithmetic and does not allocate per frame.
+
+### Group opacity
+
+A cached group from `Embedded.UI.Rotation` can composite a dialog or another
+subtree at opacity 0–255, with or without rotation. Construct it with a pixel
+storage budget when memory is constrained.
+
+```blitzmax
+Local group:TUIRotatedGroup = TUIRotatedGroup.CreateBounded(176, 96, 33792, ui.Theme())
+If group Then
+    group.Root().Label("Load limit")
+    group.SetOpacity(128)
+    ui.Root().Add(group)
+End If
+```
+
+The descendants paint into one fixed, opaque RGB565 source. Each intersecting
+destination clip blends the finished source once against the current backdrop.
+Overlapping text and controls therefore fade together. The group's rectangular
+background participates in the blend. A transparent overlay host must allow
+the widgets underneath to invalidate and repaint. SetOpacity affects painting;
+use SetVisible or dismiss the overlay to change input routing.
+
+CreateBounded returns Null before allocating pixels when the budget is too
+small. RasterBytes reports the pixel payload (two bytes per source pixel).
+This cache is reused for every update and strip. Budget separately for UI
+objects, destination strips and scanout buffers.
+
+For a timed linear fade, supply the same monotonic millisecond clock to the
+group when starting the transition and when sampling it before an update.
+
+```blitzmax
+group.SetOpacity(0)
+group.FadeTo(255, 1000, UInt(MilliSecs()))
+' In the update loop, before presenting:
+group.AdvanceFade(UInt(MilliSecs()))
+ui.Present()
+```
+
+To reverse, call `group.FadeTo(0, 1000, UInt(MilliSecs()))`. The group samples
+the old fade at that timestamp, then travels from that opacity toward zero.
+The duration parameter is the time for a full 255-step change, so reversing
+at half opacity takes about half that time. A late update samples the current
+position directly. AdvanceFade returns False at the endpoint. The application
+can dismiss the dialog after it reaches zero. SetOpacity cancels an active
+fade, and the animation uses the group's existing raster.
+
+For repeated gauge drawing across strips, configure the backing raster's
+`SetArcCacheBudget(4096)` to reuse track and value arc geometry, and optionally
+call `gauge.SetTickCacheBudget(176)` for a ten-division gauge. The eleven tick
+marks use four center-relative integer offsets each. Moving the gauge or
+changing its value reuses these offsets. A change in tick count or inner radius
+recomputes them. A budget too small for the current tick count leaves direct
+tick drawing available.
+
+### Adaptive partial rendering
+
+Import `Embedded.UI.Partial` and opt in when creating the UI. The row count
+specifies the allocation in full-width rows.
+
+```blitzmax
+Local ui:TUIContext = TPartialUIContext.CreatePartial(display, 24, theme, 1, True)
+If ui Then
+    ui.Root().Label("Ready")
+    ui.Present()
+End If
+```
+
+With RGB565 at 800 pixels wide, 24 rows reserve 38,400 bytes. A narrow dirty
+rectangle fits more rows into that same allocation, so its widgets are drawn
+fewer times. A full-width redraw still uses 24 rows per tile. The renderer
+honors the display's row-alignment and full-row requirements.
+
+For memory with a particular placement, use
+`TPartialUIContext.CreateWithWorkspace(display, pixels, bytes, theme)` and
+keep the memory alive while the UI uses it. Both adaptive constructors submit
+one tile synchronously at a time. The default CreatePartial path continues to
+use fixed strips and supports two buffers on queued displays.

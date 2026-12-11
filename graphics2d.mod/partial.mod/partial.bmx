@@ -134,6 +134,7 @@ Type TPartial2DRenderer Final
 	Field display:TDisplay
 	Field presenting:Int
 	Field spare:TDisplayBuffer
+	Field adaptive:Int
 	Field compact:Int
 	Field allocatedBytes:Int
 
@@ -164,6 +165,19 @@ Type TPartial2DRenderer Final
 	End Function
 
 	Rem
+	bbdoc: Allocates a single managed adaptive workspace with the byte budget of a full-width strip.
+	about: rows specifies full-width capacity. Narrow damage can use taller tiles.
+	End Rem
+	Function CreateAdaptive:TPartial2DRenderer(display:TDisplay, rows:Int)
+		Local renderer:TPartial2DRenderer = Create(display, rows)
+		If renderer Then
+			renderer.compact = False
+			renderer.adaptive = True
+		End If
+		Return renderer
+	End Function
+
+	Rem
 	bbdoc: Replays through a caller-supplied physical display-width strip.
 	about: External pixel memory must remain valid for the renderer's lifetime.
 	End Rem
@@ -183,6 +197,29 @@ Type TPartial2DRenderer Final
 		result.display = display
 		result.context = TEmbedded2DContext.Create(result.canvas, display)
 		Return result
+	End Function
+
+	Rem
+	bbdoc: Replays through a single fixed external workspace using a packed tile sized for each damage region.
+	about: Supply storage for at least one aligned band of full-width rows.
+	The pointer must remain valid for the renderer's lifetime. The same byte
+	budget accommodates taller tiles on narrow damage. Transfers are synchronous.
+	End Rem
+	Function CreateWithWorkspace:TPartial2DRenderer(display:TDisplay, pixels:Byte Ptr, bytes:Int)
+		If Not display Or Not pixels Or bytes <= 0 Then Return Null
+		Local stride:Int = DisplayMinimumStride(display.Width(), display.PreferredPixelFormat())
+		Local align:Int = display.LocalRowAlignment()
+		If stride <= 0 Or align < 1 Then Return Null
+		Local rows:Int = Min(display.Height(), bytes / stride)
+		If rows < display.Height() Then rows :- rows Mod align
+		Local buffer:TDisplayBuffer = TDisplayBuffer.CreateExternalScratch(display.Width(), rows, ..
+			display.PreferredPixelFormat(), pixels, bytes)
+		Local renderer:TPartial2DRenderer = CreateWithBuffer(display, buffer)
+		If renderer Then
+			renderer.adaptive = True
+			renderer.allocatedBytes = bytes
+		End If
+		Return renderer
 	End Function
 
 	Method Graphics:TEmbedded2DContext()
@@ -236,6 +273,14 @@ Type TPartial2DRenderer Final
 			width = Abs(x1 - x0) + 1
 			height = Abs(y1 - y0) + 1
 		End If
+		If adaptive Then
+			Local pitch:Int = DisplayMinimumStride(columns, canvas.strip.Format())
+			If pitch <= 0 Or alignment < 1 Then Return DisplayErrorInvalidArgument
+			Local damagedRows:Int = lastRow - firstRow + 1
+			Local rows:Int = Min(damagedRows, allocatedBytes / pitch)
+			If rows < damagedRows Then rows :- rows Mod alignment
+			If Not canvas.strip.SetPackedLayout(columns, rows) Then Return DisplayErrorInvalidArgument
+		End If
 		Local result:Int = True
 		Local pending:Int
 		Local originalClip:Int = IEmbedded2DClippedScene(scene) <> Null
@@ -250,7 +295,12 @@ Type TPartial2DRenderer Final
 					Exit
 				End If
 			End If
-			canvas.strip.Clear(background)
+			If adaptive And background = 0 Then
+				' Adaptive workspaces use a packed raster in every supported format.
+				MemClear(canvas.strip.Pixels(), Size_T(canvas.strip.Size()))
+			Else
+				canvas.strip.Clear(background)
+			End If
 			If Not context.PushState() Then
 				result = DisplayErrorInvalidArgument
 				Exit

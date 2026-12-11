@@ -1,0 +1,133 @@
+diff --git a/benchmarks/graphics2d/korvo_frame_wait.c b/benchmarks/graphics2d/korvo_frame_wait.c
+index a3d703c..5f8813e 100644
+--- a/benchmarks/graphics2d/korvo_frame_wait.c
++++ b/benchmarks/graphics2d/korvo_frame_wait.c
+@@ -21,3 +21,21 @@ void bmx_esp32_rgb_trace_preserve(int entering) {
+ }
+ 
+ uint32_t korvo_preserve_us(void) { return preserve_us; }
++
++static uint32_t phase_us[9];
++static int phase;
++static uint32_t phase_start;
++
++void korvo_tile_phase(int next) {
++    const uint32_t now = (uint32_t)esp_timer_get_time();
++    if (phase) phase_us[phase] += now - phase_start;
++    phase_start = now;
++    phase = next;
++}
++
++void korvo_tile_reset(void) {
++    for (int i = 0; i < 9; ++i) phase_us[i] = 0;
++    phase = 0;
++}
++
++uint32_t korvo_tile_phase_us(int index) { return phase_us[index]; }
+diff --git a/benchmarks/graphics2d/ui_adaptive_dashboard_korvo.bmx b/benchmarks/graphics2d/ui_adaptive_dashboard_korvo.bmx
+index dec3b2e..5add6b3 100644
+--- a/benchmarks/graphics2d/ui_adaptive_dashboard_korvo.bmx
++++ b/benchmarks/graphics2d/ui_adaptive_dashboard_korvo.bmx
+@@ -10,6 +10,10 @@ Extern "C"
+ 	Function PreserveUs:UInt() = "korvo_preserve_us"
+ End Extern
+ 
++Extern "C"
++	Function TileProfileReset() = "korvo_tile_reset"
++	Function TilePhaseUs:UInt(phase:Int) = "korvo_tile_phase_us"
++End Extern
+ Type TDashboardPaintProbe Extends TPartialUIContext
+ 	Field treeUs:ULong, gaugeUs:ULong, chartUs:ULong
+ 	Method DrawScene(context:TEmbedded2DContext, x:Int, y:Int, w:Int, h:Int) Override
+@@ -88,6 +92,7 @@ Function Measure(panel:TESP32RGBDisplay, adaptive:Int, hashes:UInt[], fixedPixel
+ 				w[i] = ui.invalidX1[i]-x[i]
+ 				h[i] = ui.invalidY1[i]-y[i]
+ 			Next
++			TileProfileReset()
+ 			Local prepared:ULong = MonotonicMicroseconds()
+ 			If ui.Present() <= 0 Then RuntimeError "Partial UI submission failed"
+ 			Local rendered:ULong = MonotonicMicroseconds()
+@@ -101,6 +106,9 @@ Function Measure(panel:TESP32RGBDisplay, adaptive:Int, hashes:UInt[], fixedPixel
+ 			If adaptive And pixels <> fixedPixels[slot] Then RuntimeError "Damage mismatch"
+ 			fixedPixels[slot] = pixels
+ 			If probe Then
++				Print "DETAIL,case=" + bench.CaseName(c) + ",sample=" + sample + ",region_us=" + TilePhaseUs(1) + ..
++					",layout_us=" + TilePhaseUs(2) + ",clear_us=" + TilePhaseUs(3) + ",setup_us=" + TilePhaseUs(4) + ..
++					",scene_us=" + TilePhaseUs(5) + ",pop_us=" + TilePhaseUs(6) + ",present_us=" + TilePhaseUs(7) + ",loop_us=" + TilePhaseUs(8)
+ 				Print "PHASE,case=" + bench.CaseName(c) + ",sample=" + sample + ",widgets_us=" + probe.treeUs + ..
+ 					",gauge_us=" + probe.gaugeUs + ",chart_us=" + probe.chartUs + ",copy_us=" + target.copyUs + ..
+ 					",prepare_us=" + (prepared-start) + ",preserve_us=" + PreserveUs() + ",wait_us=" + FrameWaitUs() + ..
+diff --git a/graphics2d.mod/partial.mod/partial.bmx b/graphics2d.mod/partial.mod/partial.bmx
+index 5db9555..fbadda4 100644
+--- a/graphics2d.mod/partial.mod/partial.bmx
++++ b/graphics2d.mod/partial.mod/partial.bmx
+@@ -8,6 +8,10 @@ Import Embedded.Graphics2D
+ 
+ Private
+ 
++Extern "C"
++	Function TilePhase(phase:Int) = "korvo_tile_phase"
++End Extern
++
+ Type TPartialCanvas Extends TDisplayBuffer
+ 	Field strip:TDisplayBuffer
+ 	Field canvasWidth:Int
+@@ -246,6 +250,7 @@ Type TPartial2DRenderer Final
+ 	A scene can immediately draw its foreground over this colour on every replay.
+ 	End Rem
+ 	Method PresentRegionOnColor:Int(scene:IEmbedded2DScene, x:Int, y:Int, width:Int, height:Int, background:UInt)
++		TilePhase(1)
+ 		If Not scene Or presenting Or x < 0 Or y < 0 Or width <= 0 Or height <= 0 Or ..
+ 				width > display.LogicalWidth() - x Or height > display.LogicalHeight() - y Then Return DisplayErrorInvalidArgument
+ 		If context.RenderTarget() <> canvas Or context.Display() <> display Or context.ViewDepth() Or context.Rotation() Then Return DisplayErrorInvalidArgument
+@@ -273,6 +278,7 @@ Type TPartial2DRenderer Final
+ 			width = Abs(x1 - x0) + 1
+ 			height = Abs(y1 - y0) + 1
+ 		End If
++		TilePhase(2)
+ 		If adaptive Then
+ 			Local pitch:Int = DisplayMinimumStride(columns, canvas.strip.Format())
+ 			If pitch <= 0 Or alignment < 1 Then Return DisplayErrorInvalidArgument
+@@ -295,12 +301,14 @@ Type TPartial2DRenderer Final
+ 					Exit
+ 				End If
+ 			End If
++			TilePhase(3)
+ 			If adaptive And background = 0 Then
+ 				' Adaptive workspaces use a packed raster in every supported format.
+ 				MemClear(canvas.strip.Pixels(), Size_T(canvas.strip.Size()))
+ 			Else
+ 				canvas.strip.Clear(background)
+ 			End If
++			TilePhase(4)
+ 			If Not context.PushState() Then
+ 				result = DisplayErrorInvalidArgument
+ 				Exit
+@@ -310,8 +318,11 @@ Type TPartial2DRenderer Final
+ 			Local sx0:Int, sy0:Int, sx1:Int, sy1:Int
+ 			context.PhysicalToScreen(canvas.left, row, sx0, sy0)
+ 			context.PhysicalToScreen(canvas.left + columns - 1, row + rows - 1, sx1, sy1)
++			TilePhase(5)
+ 			scene.DrawScene(context, Min(sx0, sx1), Min(sy0, sy1), Abs(sx1 - sx0) + 1, Abs(sy1 - sy0) + 1)
++			TilePhase(6)
+ 			context.PopState()
++			TilePhase(7)
+ 			If spare Then
+ 				If pending Then
+ 					result = display.FinishLocalRegion()
+@@ -329,6 +340,7 @@ Type TPartial2DRenderer Final
+ 				result = display.PresentLocalPixels(canvas.strip.Pixels(), canvas.strip.Stride(), canvas.strip.Format(), ..
+ 					canvas.left, row, columns, rows)
+ 			End If
++			TilePhase(8)
+ 			If result <= 0 Then Exit
+ 		Next
+ 		If pending Then
+@@ -336,6 +348,7 @@ Type TPartial2DRenderer Final
+ 			If result > 0 Then result = finished
+ 		End If
+ 		presenting = False
++		TilePhase(0)
+ 		Return result
+ 	End Method
+ End Type
