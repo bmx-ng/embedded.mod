@@ -64,6 +64,7 @@ see [AiP31068L character LCDs](#aip31068l-character-lcds).
 | [`Embedded.Drivers.Displays.ST7789`](#st7789-spi-colour-displays) | SPI | RGB565 | 240x320 preset and Waveshare 240x280 Touch LCD preset |
 | [`Embedded.Drivers.Displays.ST7796`](#st7796-spi-colour-displays) | SPI | RGB565 | Configurable window and 320x480 preset |
 | [`Embedded.Drivers.Displays.ST77916`](#st77916-qspi-colour-displays) | QSPI | RGB565 | HD18004C18 360x360 round-panel preset |
+| [`Embedded.Drivers.Displays.AXS15231B`](#axs15231b-qspi-colour-lcds) | QSPI | RGB565 | Guition JC3248W535C 320x480 preset |
 | [`Embedded.Drivers.Displays.ILI9341`](#ili9341-spi-colour-displays) | SPI | RGB565 | 240x320 panel |
 | [`Embedded.Drivers.Displays.GC9A01`](#gc9a01-and-gc9a01a-spi-round-displays) | SPI | RGB565 | Round 240x240 panel preset |
 | [`Embedded.Drivers.Displays.GC9D01`](#gc9d01-spi-round-displays) | SPI | RGB565 | Waveshare 0.71-inch round 160x160 panel preset |
@@ -750,6 +751,46 @@ The diagnostic completed its refresh and entered deep sleep after
 to the board's printed label. Set `config.orientation = DisplayOrientation180`
 before creating the display to align the image with the label.
 
+### AXS15231B QSPI colour LCDs
+
+`TAXS15231BConfig.JC3248W535C()` describes the Guition JC3248W535C
+integrated 320x480 LCD. The ESP32-S3 board reports 16 MiB of quad flash
+and 8 MiB of PSRAM, which match the `esp32s3_n16r8` build profile.
+The [colour-bar fixture](../tests/hardware/display/axs15231b_jc3248w535c_bringup.bmx)
+uses the internal pins below and enables the backlight once the first
+frame has been sent. USB is the only external connection needed.
+
+| Signal | GPIO |
+| --- | --- |
+| QSPI CLK | 47 |
+| QSPI IO0–IO3 | 21, 48, 40, 39 |
+| QSPI CS | 45 |
+| Backlight (active high) | 1 |
+
+Use a PSRAM heap for the 307,200-byte RGB565 frame. Build the fixture with
+`bmk makeapp -r -l esp32 -board esp32s3_n16r8 -heap-region psram -heap 512k <fixture.bmx>`.
+It uses 10 MHz QSPI and shows labelled red, green, blue, white and black
+bands with a border and clipped edge marks. The driver sends a full
+frame as consecutive strips from row zero, following the
+[AXS15231B QSPI refresh requirements](https://components.espressif.com/components/espressif/esp_lcd_axs15231b/versions/2.1.1~1/readme).
+The labelled colours, orientation and complete borders were visually
+confirmed on the JC3248W535C at 10 MHz.
+On the same unit, a direct QSPI window test requested a 32x24 patch at
+(144, 216) using CASET and RASET followed by RAMWR. The patch appeared
+at the top-left corner, confirming that the window origin was ignored.
+
+The [Graphics2D animation](../tests/hardware/display/axs15231b_graphics2d_demo.bmx)
+sends a complete frame each time the ball moves. Build it with
+`bmk makeapp -r -l esp32 -board esp32s3_n16r8 -heap-region sram -heap 64k <fixture.bmx>`.
+It retains the border and text in a PSRAM framebuffer, redrawing only
+the old and new positions of the ball. The framebuffer uses wire-order
+RGB565BE, so the driver can copy strips into the two 3,840-byte DMA
+buffers without swapping bytes. Every presentation still sends all 480
+rows in order. At 10 MHz on the JC3248W535C, the original synchronous
+demo reported 5.7 fps, queued strips reported 9.1 fps, and the retained
+RGB565BE scene reported 14.7–14.8 fps.
+Both fixtures leave the touch controller idle.
+
 ### MAX7219 SPI LED matrices
 
 Each MAX7219 drives one 8x8 LED tile. `TMAX7219Config.Grid(4, 1)`
@@ -940,6 +981,28 @@ ESP32-P4-NANO read it at 100 kHz and logged touch down, move, and up
 events. The marks and drag trail aligned with contact positions in
 portrait orientation. The 20 ms transfer timeout spans the Nano's 10 ms
 scheduler tick. The portable driver also builds for Pico 2 W.
+
+### AXS15231B capacitive touch
+
+`Embedded.Drivers.Touch.AXS15231B` polls a single contact over portable
+I2C at seven-bit address `$3b`. It uses a command write followed by a
+separate read, as in [Espressif's AXS15231B driver](https://github.com/espressif/esp-iot-solution/blob/master/components/display/lcd/esp_lcd_axs15231b/esp_lcd_axs15231b.c).
+Pass the native display dimensions when creating the device and match
+its event orientation to the display. Call `StartEvents()` and
+`PollSystem()` to receive standard touch events.
+
+The [JC3248W535C touch diagnostic](../tests/hardware/display/axs15231b_jc3248w535c_touch.bmx)
+uses the board's internal SDA on GPIO4 and SCL on GPIO8 at 400 kHz.
+It polls without using a reset or interrupt GPIO. Build it with the
+same board and internal SRAM heap options as the AXS15231B animation.
+Tap the targets and then drag. The diagnostic marks the path in yellow,
+rings the release point in green, and logs down and up coordinates over
+USB.
+
+On the tested JC3248W535C (ESP32-S3 with 16 MiB flash and 8 MiB PSRAM),
+the controller responded at `$3b` at 400 kHz. In the default 320x480
+portrait orientation, the marks aligned with finger touches using the
+reported X and Y coordinates directly.
 
 ### GT1151
 
