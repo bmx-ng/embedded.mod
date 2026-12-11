@@ -125,6 +125,18 @@ Run `python3 tests/run_partial_host.py` with the desktop BlitzMax SDK to
 compare assembled strips against full raster output under all four
 orientations. The same fixture can be built directly for embedded targets.
 
+For a scene with a uniform backdrop, initialise each strip to that colour
+and draw the foreground in the callback:
+
+```blitzmax
+Local result:Int = renderer.PresentRegionOnColor(scene, x, y, width, height, $102030)
+```
+
+The colour also covers any extra pixels required by row or page alignment.
+Reconstruct foreground content across the bounds supplied to the callback.
+Ordinary `PresentRegion()` starts with zero-filled strips.
+
+
 ## Two buffers and Pico ST77916 QSPI
 
 Pass 2 as the buffer count to TPartial2DRenderer.Create(), or as the fourth
@@ -181,9 +193,41 @@ slot. The list collapses nested recording views into one replay view per
 stateful primitive. The strip renderer preserves the original logical clip
 and limits writes through the backing strip. This keeps diagonal lines on
 the same pixels when damage crosses the middle of the line. Bounds cull
-commands outside a strip. Only an opaque rectangle or gradient covering the
-whole requested area can discard earlier commands. Other commands retain
-insertion order.
+commands outside a strip. An opaque rectangle or gradient covering the
+whole requested area permits replay to start at that command.
+
+### Culling covered commands
+
+For a reusable list that paints opaque panels over other content, pass a
+second capacity to `Create()`. For example, a 15-command list with a budget
+of two can check up to two later solid rectangles per command:
+
+```blitzmax
+Local list:TEmbeddedDrawList = TEmbeddedDrawList.Create(15, 2)
+' Record the scene and its overlays in ordinary painter order.
+Local replayCount:Int = list.PrepareReplay()
+```
+
+The preparation pass visits commands backwards. A command is omitted if a
+single later solid rectangle contains its entire conservative footprint.
+The replay table keeps the remaining commands in their original order.
+When the cover budget fills, a newly encountered solid rectangle replaces
+the oldest one inspected. A small budget can miss an opportunity and draw
+extra pixels. Partial overlap keeps the earlier command. Gradients, text,
+arcs and sprites can be hidden by a solid fill. They do not establish solid
+coverage for this pass.
+
+`Count()` reports the recorded command count. `PrepareReplay()` reports the
+count after this whole-list pass, before the per-strip intersection checks.
+Preparation is optional: the first replay after appending or clearing builds
+the table if needed. Reuse the prepared list across damage rectangles,
+strips and frames. A failed append leaves the prepared table valid.
+
+The zero-budget default uses the original command array. A positive budget
+reserves one reference per command slot and one per cover slot, plus array
+headers. Preparation and replay allocate nothing. Preparation takes at most
+command count × cover capacity containment checks. A list rebuilt each frame
+must recover that cost from the commands it skips.
 
 ## Dirty region costs and acceleration
 

@@ -282,6 +282,41 @@ Type TEmbeddedSpriteSheet Final
 	End Method
 
 	Rem
+	bbdoc: Returns conservative local pixel bounds for the stored, rotated sprite frame.
+	about: Uses the untrimmed canvas handle and trim offsets from DrawRotated().
+	The result is independent of flips, tint, opacity and the current viewport.
+	End Rem
+	Method RotatedFrameBounds:Int(index:Int, x:Int, y:Int, angle10:Int, left:Int Var, top:Int Var, width:Int Var, height:Int Var)
+		Local frame:TEmbeddedSpriteFrame = Frame(index)
+		If Not frame Then
+			left = 0; top = 0; width = 0; height = 0
+			Return False
+		End If
+		Return RotatedImageBounds(x, y, frame.StoredWidth(), frame.StoredHeight(), ..
+			frame.HandleX() - frame.OffsetX(), frame.HandleY() - frame.OffsetY(), angle10, left, top, width, height)
+	End Method
+
+	Rem
+	bbdoc: Submits the old and new rotated footprints to the current view's dirty tracker.
+	about: A negative index omits that pose for appearance or disappearance. Returns
+	the number of valid footprints submitted. Replay the scene to restore the damaged pixels.
+	End Rem
+	Method InvalidateRotatedTransition:Int(context:TEmbedded2DContext, oldIndex:Int, oldX:Int, oldY:Int, oldAngle10:Int, ..
+			newIndex:Int, newX:Int, newY:Int, newAngle10:Int)
+		Local count:Int
+		Local left:Int, top:Int, width:Int, height:Int
+		If RotatedFrameBounds(oldIndex, oldX, oldY, oldAngle10, left, top, width, height) Then
+			If context Then context.InvalidateRect(left, top, width, height) Else InvalidateRect(left, top, width, height)
+			count :+ 1
+		End If
+		If RotatedFrameBounds(newIndex, newX, newY, newAngle10, left, top, width, height) Then
+			If context Then context.InvalidateRect(left, top, width, height) Else InvalidateRect(left, top, width, height)
+			count :+ 1
+		End If
+		Return count
+	End Method
+
+	Rem
 	bbdoc: Adds one frame's logical canvas to a context's dirty regions without drawing it.
 	param: Drawing context, or Null to use the module-level Graphics2D context.
 	param: Zero-based frame index.
@@ -349,6 +384,139 @@ Type TEmbeddedSpriteSheet Final
 				frame.SourceY(), frame.StoredWidth(), frame.StoredHeight(), ..
 				drawFlags, opacity, colorKey)
 		End If
+	End Method
+
+	Rem
+	bbdoc: Rotates a frame about its handle, clockwise in tenths of a degree.
+	End Rem
+	Method DrawRotated(context:TEmbedded2DContext, index:Int, x:Int, y:Int, angle10:Int, ..
+			drawFlags:Int = 0, opacity:Int = 255, colorKey:UInt = ImageColorKeyDisabled)
+		Local frame:TEmbeddedSpriteFrame = Frame(index)
+		If Not frame Then Return
+		Local pivotX:Int = frame.HandleX() - frame.OffsetX()
+		Local pivotY:Int = frame.HandleY() - frame.OffsetY()
+		If context Then
+			context.DrawImageRegionRotated(sourceImage, x, y, frame.SourceX(), frame.SourceY(), ..
+				frame.StoredWidth(), frame.StoredHeight(), pivotX, pivotY, angle10, drawFlags, opacity, colorKey)
+		Else
+			DrawImageRegionRotated(sourceImage, x, y, frame.SourceX(), frame.SourceY(), ..
+				frame.StoredWidth(), frame.StoredHeight(), pivotX, pivotY, angle10, drawFlags, opacity, colorKey)
+		End If
+	End Method
+End Type
+
+Rem
+bbdoc: A reusable two-rectangle damage plan for one moving sprite in root screen coordinates.
+about: Compares the sum of old and new replay costs with their enclosing rectangle.
+End Rem
+Type TSpriteDamagePlan Final
+	Private
+	Field display:TDisplay
+	Field physicalWidth:Int, physicalHeight:Int
+	Field replayCost:Int, rows:Int, alignment:Int, fullRows:Int
+	Field left:Int[2], top:Int[2], right:Int[2], bottom:Int[2]
+	Field count:Int
+
+	Public
+	Rem
+	bbdoc: Creates a fixed-capacity planner for direct or strip rendering.
+	about: replayCostPixels estimates the fixed cost of one scene callback in equivalent pixels.
+	stripRows is zero for direct drawing or the actual draw-buffer height for strip rendering.
+	Dimensions and transport constraints are captured here. Each plan uses the current orientation.
+	End Rem
+	Function Create:TSpriteDamagePlan(display:TDisplay, replayCostPixels:Int, stripRows:Int = 0)
+		If Not display Or replayCostPixels < 0 Or stripRows < 0 Then Return Null
+		Local width:Int = display.Width(), height:Int = display.Height()
+		If width <= 0 Or height <= 0 Or stripRows > height Then Return Null
+		Local alignRows:Int = 1
+		If stripRows Then
+			alignRows = display.LocalRowAlignment()
+			If alignRows < 1 Or (stripRows < height And stripRows Mod alignRows) Then Return Null
+		End If
+		Local plan:TSpriteDamagePlan = New TSpriteDamagePlan
+		plan.display = display
+		plan.physicalWidth = width
+		plan.physicalHeight = height
+		plan.replayCost = replayCostPixels
+		plan.rows = stripRows
+		plan.alignment = alignRows
+		If stripRows Then plan.fullRows = display.LocalRequiresFullRows()
+		Return plan
+	End Function
+
+	Rem
+	bbdoc: Replaces the previous plan and returns the number of clipped logical rectangles (0..2).
+	about: A missing frame or an off-screen pose contributes no damage. Equal estimated costs
+	choose one rectangle. Reconstruct the complete scene under each returned clip.
+	End Rem
+	Method PlanTransition:Int(sheet:TEmbeddedSpriteSheet, oldIndex:Int, oldX:Int, oldY:Int, oldAngle10:Int, ..
+			newIndex:Int, newX:Int, newY:Int, newAngle10:Int)
+		count = 0
+		If Not sheet Or Not display Then Return 0
+		Local orientation:Int = display.Orientation()
+		Local width:Int = physicalWidth, height:Int = physicalHeight
+		If orientation = 90 Or orientation = 270 Then
+			width = physicalHeight
+			height = physicalWidth
+		End If
+		AddPose(sheet, oldIndex, oldX, oldY, oldAngle10, width, height)
+		AddPose(sheet, newIndex, newX, newY, newAngle10, width, height)
+		If count < 2 Then Return count
+		Local l:Int = Min(left[0], left[1]), t:Int = Min(top[0], top[1])
+		Local r:Int = Max(right[0], right[1]), b:Int = Max(bottom[0], bottom[1])
+		Local merged:Long = Cost(l, t, r, b, orientation)
+		Local first:Long = Cost(left[0], top[0], right[0], bottom[0], orientation)
+		' Subtract to avoid overflow from adding the two independent costs.
+		If merged - first <= Cost(left[1], top[1], right[1], bottom[1], orientation) Then
+			left[0] = l; top[0] = t; right[0] = r; bottom[0] = b
+			count = 1
+		End If
+		Return count
+	End Method
+
+	Rem
+	bbdoc: Reads a planned root-space rectangle. Returns False with empty bounds for an invalid index.
+	End Rem
+	Method Region:Int(index:Int, x:Int Var, y:Int Var, width:Int Var, height:Int Var)
+		If index < 0 Or index >= count Then
+			x = 0; y = 0; width = 0; height = 0
+			Return False
+		End If
+		x = left[index]; y = top[index]
+		width = right[index] - x; height = bottom[index] - y
+		Return True
+	End Method
+
+	Private
+	Method AddPose(sheet:TEmbeddedSpriteSheet, index:Int, x:Int, y:Int, angle10:Int, width:Int, height:Int)
+		Local l:Int, t:Int, w:Int, h:Int
+		If index < 0 Or Not sheet.RotatedFrameBounds(index, x, y, angle10, l, t, w, h) Then Return
+		Local r:Int = Min(width, l + w), b:Int = Min(height, t + h)
+		l = Max(0, l); t = Max(0, t)
+		If l >= r Or t >= b Then Return
+		left[count] = l; top[count] = t; right[count] = r; bottom[count] = b
+		count :+ 1
+	End Method
+
+	Method Cost:Long(l:Int, t:Int, r:Int, b:Int, orientation:Int)
+		If Not rows Then Return Long(r - l) * (b - t) + replayCost
+		Local first:Int = t, last:Int = b, columns:Int = r - l
+		If orientation = 90 Or orientation = 270 Then
+			first = l; last = r; columns = b - t
+		End If
+		If orientation = 180 Or orientation = 270 Then
+			Local endRow:Int = physicalHeight - first
+			first = physicalHeight - last
+			last = endRow
+		End If
+		If alignment > 1 Then
+			first :- first Mod alignment
+			last = Min(Long(physicalHeight), ((Long(last) + alignment - 1) / alignment) * alignment)
+		End If
+		If fullRows Then columns = physicalWidth
+		Local height:Int = last - first
+		Local callbacks:Int = 1 + (height - 1) / rows
+		Return Long(columns) * height + Long(callbacks) * replayCost
 	End Method
 End Type
 
@@ -611,6 +779,15 @@ Type TEmbeddedSpriteAnimation Final
 		Local sheetFrame:Int = SheetFrame(animationFrame)
 		If sheetFrame >= 0 Then spriteSheet.Draw(context, sheetFrame, x, y, drawFlags, opacity, colorKey)
 	End Method
+
+	Rem
+	bbdoc: Draws the selected frame around its handle using clockwise tenths of a degree.
+	End Rem
+	Method DrawRotated(context:TEmbedded2DContext, animationFrame:Int, x:Int, y:Int, angle10:Int, ..
+			drawFlags:Int = 0, opacity:Int = 255, colorKey:UInt = ImageColorKeyDisabled)
+		Local sheetFrame:Int = SheetFrame(animationFrame)
+		If sheetFrame >= 0 Then spriteSheet.DrawRotated(context, sheetFrame, x, y, angle10, drawFlags, opacity, colorKey)
+	End Method
 End Type
 
 Rem
@@ -745,6 +922,14 @@ Type TEmbeddedSpritePlayer Final
 	Method Draw(context:TEmbedded2DContext, x:Int, y:Int, drawFlags:Int = 0, ..
 			opacity:Int = 255, colorKey:UInt = ImageColorKeyDisabled)
 		If animationDefinition Then animationDefinition.Draw(context, CurrentFrame(), x, y, drawFlags, opacity, colorKey)
+	End Method
+
+	Rem
+	bbdoc: Draws the selected frame around its handle using clockwise tenths of a degree.
+	End Rem
+	Method DrawRotated(context:TEmbedded2DContext, x:Int, y:Int, angle10:Int, ..
+			drawFlags:Int = 0, opacity:Int = 255, colorKey:UInt = ImageColorKeyDisabled)
+		If animationDefinition Then animationDefinition.DrawRotated(context, CurrentFrame(), x, y, angle10, drawFlags, opacity, colorKey)
 	End Method
 End Type
 ?

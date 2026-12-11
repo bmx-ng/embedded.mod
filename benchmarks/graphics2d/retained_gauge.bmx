@@ -160,7 +160,7 @@ Function Measure(scene:IEmbedded2DScene, g:TEmbedded2DContext, strips:TPartial2D
 	Next
 End Function
 
-Function Exercise(angle:Int)
+Function Exercise(angle:Int, smooth:Int = False)
 	Local d:TGaugeDisplay = New TGaugeDisplay
 	d.frame = TDisplayBuffer.Create(97, 79, DisplayPixelFormatRGB565)
 	d.SetOrientation(angle)
@@ -170,6 +170,7 @@ Function Exercise(angle:Int)
 	g.SetDirtyTracking(False)
 	dest.SetDirtyTracking(False)
 	Local gauge:TGauge = New TGauge
+	g.SetAntialiasing(smooth)
 	gauge.font = Spleen5x8Font()
 	gauge.DrawScene(g, 0, 0, g.Width(), g.Height())
 	Local before:ULong = Allocated()
@@ -198,7 +199,7 @@ Function Exercise(angle:Int)
 	dest.FillRect(12, 13, 45, 37)
 	Check(strips.PresentRegion(commands, 12, 13, 45, 37) > 0, "Damaged strip replay")
 	CheckFrame(expected, d.frame)
-	If angle = 0 Then
+	If angle = 0 And Not smooth Then
 		Print "GAUGE,slots=" + commands.Count() + ",storage_bytes=" + storage
 		Measure(gauge, dest, strips, "immediate")
 		Measure(commands, dest, strips, "retained")
@@ -215,5 +216,6 @@ For Local angle:Int = 0 To 270 Step 90
 	CollectObjects()
 ?
 	Exercise(angle)
+	Exercise(angle,True)
 Next
 Print "Retained gauge: PASS"

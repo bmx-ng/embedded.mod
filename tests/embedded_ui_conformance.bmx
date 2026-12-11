@@ -213,6 +213,7 @@ Function RunCustomInteractionTests(touch:TFakeTouch)
 		"custom widget did not receive pointer capture")
 	touch.x :+ 2
 	PollSystem()
+	customUI.Present()
 	Check(custom.pointerTracks >= 1, "custom widget did not receive pointer tracking")
 	touch.count = 0
 	PollSystem()

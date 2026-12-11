@@ -27,6 +27,12 @@ Type TPartialCanvas Extends TDisplayBuffer
 		Return strip.Format()
 	End Method
 
+	Method RasterWindow:TDisplayBuffer(windowX:Int Var, windowY:Int Var) Override
+		windowX = left
+		windowY = top
+		Return strip
+	End Method
+
 	Method Clear(color:UInt = 0) Override
 		strip.Clear(color)
 	End Method
@@ -54,6 +60,14 @@ Type TPartialCanvas Extends TDisplayBuffer
 	Method DrawPolyline(x:Int Ptr, y:Int Ptr, count:Int, offsetX:Int, offsetY:Int, ..
 			clipX:Int, clipY:Int, clipWidth:Int, clipHeight:Int, color:UInt = $ffffff) Override
 		strip.DrawPolyline(x, y, count, offsetX - left, offsetY - top, clipX - left, clipY - top, clipWidth, clipHeight, color)
+	End Method
+
+	Method DrawCoverageLine(color:UInt, l:Int,t:Int,r:Int,b:Int,x0:Int,y0:Int,x1:Int,y1:Int) Override
+		strip.DrawCoverageLine(color,l-left,t-top,r-left,b-top,x0-left,y0-top,x1-left,y1-top)
+	End Method
+
+	Method DrawCoverageArc(color:UInt, l:Int,t:Int,r:Int,b:Int,cx:Int,cy:Int,radius:Int,start:Int,sweep:Int,width:Int) Override
+		strip.DrawCoverageArc(color,l-left,t-top,r-left,b-top,cx-left,cy-top,radius,start,sweep,width)
 	End Method
 
 	Method DrawMono1Mask(mask:Byte Ptr, maskStride:Int, maskWidth:Int, maskHeight:Int, ..
@@ -185,6 +199,16 @@ Type TPartial2DRenderer Final
 	the same graphics state and zero-filled pixels. Retry the region on failure.
 	End Rem
 	Method PresentRegion:Int(scene:IEmbedded2DScene, x:Int, y:Int, width:Int, height:Int)
+		Return PresentRegionOnColor(scene, x, y, width, height, 0)
+	End Method
+
+	Rem
+	bbdoc: Reconstructs a rectangle with a solid initial background on each reusable strip.
+	about: The background is an $RRGGBB raster clear colour. It also covers any
+	driver-required row or page expansion. DrawScene receives those expanded bounds.
+	A scene can immediately draw its foreground over this colour on every replay.
+	End Rem
+	Method PresentRegionOnColor:Int(scene:IEmbedded2DScene, x:Int, y:Int, width:Int, height:Int, background:UInt)
 		If Not scene Or presenting Or x < 0 Or y < 0 Or width <= 0 Or height <= 0 Or ..
 				width > display.LogicalWidth() - x Or height > display.LogicalHeight() - y Then Return DisplayErrorInvalidArgument
 		If context.RenderTarget() <> canvas Or context.Display() <> display Or context.ViewDepth() Or context.Rotation() Then Return DisplayErrorInvalidArgument
@@ -226,7 +250,7 @@ Type TPartial2DRenderer Final
 					Exit
 				End If
 			End If
-			canvas.strip.Clear()
+			canvas.strip.Clear(background)
 			If Not context.PushState() Then
 				result = DisplayErrorInvalidArgument
 				Exit

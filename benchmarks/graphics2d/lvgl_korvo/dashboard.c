@@ -235,3 +235,24 @@ int korvo_lv_render(uint8_t *pixels, int force, int32_t *x, int32_t *y, int32_t 
     lv_refr_now(display);
     return final_flushes == 1 ? regions : -1;
 }
+
+/* Untimed, lossless capture of a verified scanout buffer over the board UART. */
+#include <stdio.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+void korvo_dump_frame(const uint16_t *pixels, int mode) {
+    printf("IMAGE,%d\n", mode);
+    for (int y=0; y<480; ++y) {
+        printf("ROW,");
+        for (int x=0; x<800;) {
+            uint16_t color = pixels[y*800+x];
+            int count = 1;
+            while (x+count<800 && pixels[y*800+x+count]==color) ++count;
+            printf("%03x%04x", (unsigned)count, (unsigned)color);
+            x += count;
+        }
+        puts("");
+        if ((y & 7) == 7) vTaskDelay(1);
+    }
+    puts("ENDIMAGE");
+}

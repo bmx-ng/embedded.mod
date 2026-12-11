@@ -1,0 +1,8 @@
+NEEDLE,angle10=0,hash=3959721867,direct_us=20436,strip_copy_us=52780,direct_needle_us=19192,strip_needle_us=38212
+NEEDLE,angle10=375,hash=1380385464,direct_us=21313,strip_copy_us=53995,direct_needle_us=20197,strip_needle_us=38756
+NEEDLE,angle10=900,hash=1773357811,direct_us=21082,strip_copy_us=53170,direct_needle_us=19918,strip_needle_us=37912
+NEEDLE,angle10=-1234,hash=3030464528,direct_us=19731,strip_copy_us=54606,direct_needle_us=18561,strip_needle_us=39239
+NEEDLE,angle10=1800,hash=3342531067,direct_us=16130,strip_copy_us=54284,direct_needle_us=14969,strip_needle_us=39069
+NEEDLE,angle10=2700,hash=3262916531,direct_us=20553,strip_copy_us=53463,direct_needle_us=19397,strip_needle_us=38256
+NEEDLE,angle10=3599,hash=3959721867,direct_us=21165,strip_copy_us=54510,direct_needle_us=20008,strip_needle_us=39198
+NEEDLE,verified

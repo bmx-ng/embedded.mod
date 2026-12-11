@@ -260,6 +260,32 @@ activate the control underneath. Use
 `ShowOverlay(menu, x, y, width, UILayoutAuto, False)` for a modal overlay which
 ignores outside touches.
 
+An active row, column, stack, grid, card or dialog with a visible rectangular
+background can hide the paint work beneath it. For each dirty rectangle or
+strip, the renderer checks the current style. It skips covered widget content
+and keeps visiting descendants that can extend outside their parent. Toasts
+still paint last. Layout and model updates continue behind the overlay, so
+dismissing it reveals the latest values. By default, a widget in the root tree
+also skips scheduling a redraw when its entire ancestor-clipped damage rectangle
+is behind that opaque overlay. An update confined to hidden content can therefore
+avoid a display submission altogether. A partially covered rectangle is shortened when the overlay
+covers one edge, or split in two when the overlay spans its width or height.
+For corner and interior overlaps, a nonnegative region setup cost allows up to
+four exposed rectangles. The default adjacency merge would join those rectangles
+again, so it keeps the original damage in those cases. Splits also fall back
+to the original rectangle when the bounded list lacks spare slots. Other
+pending damage and display presentation may still merge the exposed rectangles. Overlay and toast changes, explicit context invalidations and layout
+requests still take effect. Use `ui.SetOverlayDamageSuppression(False)` to
+measure the effect independently of paint culling.
+
+Custom containers can override `HasOpaqueBackground()` when their drawing
+replaces every pixel in their bounds independently of the pixels underneath.
+A subclass that uses the standard container fill can return
+`_HasSolidContainerFill()`. Rounded corners and transparent backgrounds use
+the ordinary paint traversal. Use `ui.SetOverlayCulling(False)` to compare
+against that traversal. Keep widget drawing within its bounds and update
+application state outside paint callbacks, which may be skipped or replayed.
+
 ## Choice, value and dialog widgets
 
 Radio groups make the entire option label touchable and report the selected
@@ -400,6 +426,61 @@ themed button. Status indicators accept inactive and active images. Arc gauges
 and rotary dials accept an optional face image, then draw their live value over
 it. Without images all four controls render from primitives and remain suitable
 for monochrome displays.
+
+## Rotating a widget group
+
+Import `Embedded.UI.Rotation` to composite a widget and its descendants at
+an arbitrary clockwise angle. Build the subtree once and keep references to
+its normal widgets. Changes to a child invalidate the group automatically.
+
+```blitzmax
+Local group:TUIRotatedGroup = TUIRotatedGroup.Create(128, 96, ui.Theme())
+If Not group Then RuntimeError "Cannot create rotated group"
+group.SetSize(180, 180)
+ui.Root().Add(group)
+Local column:TUIColumn = group.Root().Column()
+column.Label("LOAD")
+Local gauge:TUIArcGauge = column.ArcGauge(0, 100, 30)
+gauge.SetHeight(65)
+group.SetPivot(64, 48)
+group.SetRotation(375)  ' 37.5 degrees clockwise
+ui.Present()
+
+gauge.SetValue(78)
+ui.Present()
+```
+
+The group uses a fixed RGB565 source raster with an opaque background. The
+128×96 example uses 24,576 bytes for pixels plus the inner UI and graphics
+contexts. The source is centered in the assigned layout slot and clipped at
+its edges. Pixels outside the rotated rectangle show the underlying scene.
+Rotation uses the Graphics2D nearest-neighbour sampler. The pivot is a source
+pixel, initially at the center. Changing the pivot or angle invalidates the
+slot and reuses the source. Ordinary child updates map their source damage
+through the pivot and rotation into the host slot. A slider value change covers
+the old and new thumb positions and the intervening track. Layout and full
+source invalidations can still redraw the whole slot. The cached raster is
+refreshed on the next visible draw, once across all strips. Parent layout reserves one slot for the group.
+
+For buttons, import `Embedded.UI.Interactive` and attach the touch device to
+the outer UI as usual. Put buttons under `group.Root()` and set their normal
+`OnClick()` handlers. The touch adapter maps screen coordinates back into
+the source tree using the same pivot, angle and rounding as image sampling.
+A down on one button and a release over its neighbour cancels the click.
+Clicks in the empty corners of the slot pass through to the surrounding UI.
+
+`ui.FocusNext()` and `ui.FocusPrevious()` traverse the children in layout
+order, continuing to siblings outside the group. `button.RequestFocus()`,
+`ui.FocusedWidget()` and `ui.ActivateFocused()` use the actual child. Its
+focus outline and pressed state rotate with it. See the
+[two-button Korvo example](../benchmarks/graphics2d/ui_rotated_touch_korvo.bmx).
+
+The [rotated slider example](../benchmarks/graphics2d/ui_rotated_slider_korvo.bmx)
+checks every integer value on a 37° track in both directions through the touch
+adapter, then enables live GT1151 input. Drag from the upper-left end toward
+the lower-right to increase the value. The status label shows the current
+value, and serial output records changes and press/release transitions with
+millisecond timestamps.
 
 ## Themes and rendering cost
 
