@@ -982,6 +982,23 @@ events. The marks and drag trail aligned with contact positions in
 portrait orientation. The 20 ms transfer timeout spans the Nano's 10 ms
 scheduler tick. The portable driver also builds for Pico 2 W.
 
+### AXS15231B capacitive touch
+
+`Embedded.Drivers.Touch.AXS15231B` polls a single contact over portable
+I2C at seven-bit address `$3b`. It uses a command write followed by a
+separate read, as in [Espressif's AXS15231B driver](https://github.com/espressif/esp-iot-solution/blob/master/components/display/lcd/esp_lcd_axs15231b/esp_lcd_axs15231b.c).
+Pass the native display dimensions when creating the device and match
+its event orientation to the display. Call `StartEvents()` and
+`PollSystem()` to receive standard touch events.
+
+The [JC3248W535C touch diagnostic](../tests/hardware/display/axs15231b_jc3248w535c_touch.bmx)
+uses the board's internal SDA on GPIO4 and SCL on GPIO8 at 400 kHz.
+It polls without using a reset or interrupt GPIO. Build it with the
+same board and internal SRAM heap options as the AXS15231B animation.
+Tap the targets and then drag. The diagnostic marks the path in yellow,
+rings the release point in green, and logs down and up coordinates over
+USB.
+
 ### GT1151
 
 Touch controller adapters whose SDK or bus integration is target-specific live
