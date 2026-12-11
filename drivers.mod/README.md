@@ -775,6 +775,9 @@ frame as consecutive strips from row zero, following the
 [AXS15231B QSPI refresh requirements](https://components.espressif.com/components/espressif/esp_lcd_axs15231b/versions/2.1.1~1/readme).
 The labelled colours, orientation and complete borders were visually
 confirmed on the JC3248W535C at 10 MHz.
+On the same unit, a direct QSPI window test requested a 32x24 patch at
+(144, 216) using CASET and RASET followed by RAMWR. The patch appeared
+at the top-left corner, confirming that the window origin was ignored.
 
 The [Graphics2D animation](../tests/hardware/display/axs15231b_graphics2d_demo.bmx)
 sends a complete frame each time the ball moves. Build it with
