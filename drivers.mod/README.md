@@ -773,7 +773,12 @@ It uses 10 MHz QSPI and shows labelled red, green, blue, white and black
 bands with a border and clipped edge marks. The driver sends a full
 frame as consecutive strips from row zero, following the
 [AXS15231B QSPI refresh requirements](https://components.espressif.com/components/espressif/esp_lcd_axs15231b/versions/2.1.1~1/readme).
-The LCD fixture leaves the touch controller idle.
+The labelled colours, orientation and complete borders were visually
+confirmed on the JC3248W535C at 10 MHz.
+
+The [Graphics2D animation](../tests/hardware/display/axs15231b_graphics2d_demo.bmx)
+uses the same build options and sends a complete frame each time the
+ball moves. Both fixtures leave the touch controller idle.
 
 ### MAX7219 SPI LED matrices
 
