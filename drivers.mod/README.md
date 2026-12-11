@@ -999,6 +999,11 @@ Tap the targets and then drag. The diagnostic marks the path in yellow,
 rings the release point in green, and logs down and up coordinates over
 USB.
 
+On the tested JC3248W535C (ESP32-S3 with 16 MiB flash and 8 MiB PSRAM),
+the controller responded at `$3b` at 400 kHz. In the default 320x480
+portrait orientation, the marks aligned with finger touches using the
+reported X and Y coordinates directly.
+
 ### GT1151
 
 Touch controller adapters whose SDK or bus integration is target-specific live
