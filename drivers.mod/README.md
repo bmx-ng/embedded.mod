@@ -729,7 +729,7 @@ black and white module. The [panel specification](https://github.com/WeActStudio
 lists 122x250 physical pixels and a 4,000-byte image. Each Mono1 row
 uses 16 bytes including six padding bits. Bind the display with
 `SetRenderTarget(frame, display)` for 250x122 landscape coordinates.
-Use `DisplayOrientation270` for the opposite landscape mounting.
+The default is `DisplayOrientation270`. Use `DisplayOrientation90` for the opposite landscape mounting.
 
 The [static diagnostic](../tests/hardware/display/ssd1680_p4_nano_bringup.bmx)
 uses the [WeAct 4.2-inch P1 wiring](#ssd1683-spi-monochrome-e-paper)

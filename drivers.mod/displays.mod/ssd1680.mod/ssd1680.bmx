@@ -20,7 +20,7 @@ Type TSSD1680Config Extends TSSD168xConfig
 		Local config:TSSD1680Config = New TSSD1680Config
 		config.width = 122
 		config.height = 250
-		config.orientation = DisplayOrientation90
+		config.orientation = DisplayOrientation270
 		config.recommendedBusHz = 2000000
 		' 250 gates. Increment both addresses for top-down Mono1 storage.
 		config.initialization = [..

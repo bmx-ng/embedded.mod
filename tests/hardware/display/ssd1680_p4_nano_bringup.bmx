@@ -32,9 +32,18 @@ SetFont(Spleen8x16Font())
 SetClsColor(255, 255, 255)
 Cls()
 SetColor(0, 0, 0)
-DrawRect(0, 0, 250, 122)
-DrawRect(5, 5, 240, 112)
-DrawText("TOP", 113, 9)
+' Two-pixel frames with equal spacing at all four edges.
+For Local inset:Int = 0 To 1
+	DrawRect(inset, inset, 250 - inset * 2, 122 - inset * 2)
+	DrawRect(8 + inset, 8 + inset, 234 - inset * 2, 106 - inset * 2)
+Next
+' Matching teeth reveal missing scanlines on either long edge.
+For Local i:Int = 0 To 2
+	Local depth:Int = 4 + i
+	FillRect(44 + 10 * i, 0, 5, depth)
+	FillRect(44 + 10 * i, 122 - depth, 5, depth)
+Next
+DrawText("TOP", 113, 11)
 DrawText("WeAct 2.13in / SSD1680", 37, 27)
 FillRect(17, 49, 104, 36)
 DrawRect(129, 49, 104, 36)
@@ -43,8 +52,8 @@ SetColor(255, 255, 255)
 DrawText("BLACK", 49, 59)
 SetColor(0, 0, 0)
 DrawText("250 x 122", 89, 93)
-FillRect(-4, 51, 15, 5)
-FillRect(239, 78, 15, 5)
+FillRect(-4, 51, 18, 5)
+FillRect(236, 78, 18, 5)
 
 Print "SSD1680 WeAct 2.13-inch BW diagnostic starting at " + actualRate + " Hz"
 Local started:ULong = MonotonicMilliseconds()
