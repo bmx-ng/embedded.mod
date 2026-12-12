@@ -1694,8 +1694,10 @@ Type TEmbedded2DContext Final
 			MarkDirtyLogical(x + originX, y + originY, currentFont.TextWidth(text, scale), ..
 				TextLineCount(text) * currentFont.LineHeight() * scale)
 		End If
-		Return currentFont.DrawTextClipped(DrawingTarget(), text, x + originX, y + originY, ..
-			drawColor, scale, viewportX, viewportY, viewportWidth, viewportHeight) - originX
+		Local dx:Int, dy:Int
+		Local raster:TDisplayBuffer = TextTarget(dx,dy)
+		Return currentFont.DrawTextClipped(raster, text, x + originX + dx, y + originY + dy, ..
+			drawColor, scale, viewportX + dx, viewportY + dy, viewportWidth, viewportHeight) - originX - dx
 	End Method
 
 	Rem
@@ -1758,9 +1760,11 @@ Type TEmbedded2DContext Final
 		If Not target Or Not currentFont Then Return 0
 		If alignment < TextAlignLeft Or alignment > TextAlignRight Then alignment = TextAlignLeft
 		If scale > 0 And text.length Then MarkDirtyLogical(x + originX, y + originY, width, height)
-		Return currentFont.DrawTextBoxClipped(DrawingTarget(), text, x + originX, y + originY, ..
+		Local dx:Int, dy:Int
+		Local raster:TDisplayBuffer = TextTarget(dx,dy)
+		Return currentFont.DrawTextBoxClipped(raster, text, x + originX + dx, y + originY + dy, ..
 			width, height, drawColor, alignment, scale, ellipsis, ..
-			viewportX, viewportY, viewportWidth, viewportHeight)
+			viewportX + dx, viewportY + dy, viewportWidth, viewportHeight)
 	End Method
 
 	Rem
@@ -2064,6 +2068,23 @@ Type TEmbedded2DContext Final
 		top = Max(0,Min(ay,by))
 		right = Min(target.Width(),Max(ax,bx)+1)
 		bottom = Min(target.Height(),Max(ay,by)+1)
+	End Method
+
+	' The viewport already clips every ancestor view. For a pure translation,
+	' move the pen and clip together once per string so glyphs use native masks.
+	' Preserve mapped drawing for rotations and buffers without a pixel raster.
+	Method TextTarget:TDisplayBuffer(dx:Int Var, dy:Int Var)
+		Local raster:TDisplayBuffer = DrawingTarget()
+		If raster <> target And transformXX = 1 And transformYY = 1 And transformXY = 0 And transformYX = 0 Then
+			Local wx:Int, wy:Int
+			Local window:TDisplayBuffer = target.RasterWindow(wx,wy)
+			If window And window.Pixels() Then
+				dx = transformTX
+				dy = transformTY
+				Return target
+			End If
+		End If
+		Return raster
 	End Method
 
 	Method DrawingTarget:TDisplayBuffer()

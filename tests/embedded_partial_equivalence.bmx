@@ -743,6 +743,33 @@ Function CheckAdaptiveWorkspace(format:Int, rotation:Int)
 	If memory[1] <> 99 Or memory[bytes+2] <> 77 Then RuntimeError "Adaptive workspace overrun"
 End Function
 
+Function CheckViewText(fmt:Int)
+	Local actual:TDisplayBuffer = TDisplayBuffer.Create(57,45,fmt)
+	Local expected:TDisplayBuffer = TDisplayBuffer.Create(57,45,fmt)
+	Local g:TEmbedded2DContext = TEmbedded2DContext.Create(actual)
+	Local ref:TEmbedded2DContext = TEmbedded2DContext.Create(expected)
+	actual.Clear($174d71)
+	expected.Clear($174d71)
+	' The second view extends outside the first. Its (0,0) maps to (3,11).
+	If Not g.BeginView(8,6,42,34) Or Not g.BeginView(-5,5,54,33) Then RuntimeError "Text views"
+	g.SetViewport(2,3,50,30)
+	ref.SetViewport(8,14,42,26)
+	g.SetOrigin(-2,1)
+	ref.SetOrigin(1,12)
+	For Local ctx:TEmbedded2DContext = EachIn [g,ref]
+		ctx.SetFont(TIconsFontAwesome6.Font())
+		ctx.SetColorValue($e68941)
+		If ctx.DrawText(TIconsFontAwesome6.ICON_GEAR,1,-5,2) <> 49 Then RuntimeError "Translated pen"
+		ctx.SetFont(Spleen5x8Font())
+		ctx.SetColorValue($ffffff)
+		If ctx.DrawText("Hello",4,1,2) <> 54 Then RuntimeError "Translated label"
+		If ctx.DrawTextBox("A B C",3,17,50,16,TextAlignCenter,2) <> 1 Then RuntimeError "Translated box"
+	Next
+	g.EndView()
+	g.EndView()
+	Compare(actual,expected)
+End Function
+
 Type TNavigationDisplay Extends TAssembledDisplay
 	Method Width:Int() Override
 		Return 157
@@ -1154,6 +1181,9 @@ CheckOverlayTrim(4, 3, 9, 7, -1, False)
 CheckRotatedFocus()
 For Local angle10:Int = EachIn [0, 370, 900, -1230]
 	CheckRotatedSliderDamage(angle10)
+Next
+For Local format:Int = EachIn [DisplayPixelFormatRGB565,DisplayPixelFormatRGB565BE,DisplayPixelFormatMono1,DisplayPixelFormatRGB888]
+	CheckViewText(format)
 Next
 For Local mode:Int = 0 To 1
 	CheckNavigationReplay(mode,DisplayPixelFormatRGB565)

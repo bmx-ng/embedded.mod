@@ -48,6 +48,7 @@ End Type
 ' contexts and input adapters dispatch through widget hooks instead of a
 ' closed list of concrete controls.
 Type TCustomInteractionWidget Extends TUIWidget
+	Field measures:Int
 	Field focusedActivations:Int
 	Field adjustments:Int
 	Field pointerBegins:Int
@@ -61,6 +62,7 @@ Type TCustomInteractionWidget Extends TUIWidget
 	End Method
 
 	Method PreferredSize(availableWidth:Int, availableHeight:Int, width:Int Var, height:Int Var) Override
+		measures :+ 1
 		width = 48
 		height = 28
 	End Method
@@ -292,6 +294,29 @@ Function RunCustomInteractionTests(touch:TFakeTouch)
 	PollSystem()
 	Check(custom.pointerEnds = 1 And custom.pointerActivations = 1 And Not custom.Pressed(), ..
 		"custom widget did not receive pointer release and activation")
+	' Growth determines only the main axis. A centred child still needs its
+	' natural cross-axis size, while a stretched child needs no measurement.
+	custom.SetGrow()
+	custom.SetAlign(UIAlignCenter)
+	customUI.Layout()
+	Check(custom.Width() = 48 And custom.Height() = 60 And custom.X() = 36,"Growing centred column child")
+	custom.SetAlign(UIAlignStretch)
+	custom.measures = 0
+	customUI.Layout()
+	Check(custom.Width() = 120 And custom.Height() = 60 And custom.measures = 0,"Stretched column child")
+	custom.SetVisible(False)
+	Local row:TUIRow = customUI.Root().Row()
+	row.SetGrow()
+	Local cell:TCustomInteractionWidget = New TCustomInteractionWidget
+	row.Add(cell)
+	cell.SetWidth(UILayoutFill)
+	cell.SetAlign(UIAlignCenter)
+	customUI.Layout()
+	Check(cell.Width() = 120 And cell.Height() = 28 And cell.Y() = 16,"Growing centred row child")
+	cell.SetHeight(UILayoutFill)
+	cell.measures = 0
+	customUI.Layout()
+	Check(cell.Width() = 120 And cell.Height() = 60 And cell.measures = 0,"Fill-sized row child")
 	customUI.Close()
 End Function
 

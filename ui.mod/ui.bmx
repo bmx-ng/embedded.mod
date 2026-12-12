@@ -2049,12 +2049,12 @@ specialized layout algorithm, then recursively lay out child containers.
 			If Not child.Visible() Then Continue
 			Local preferredWidth:Int
 			Local preferredHeight:Int
-			child.PreferredSize(contentWidth, contentHeight, preferredWidth, preferredHeight)
 			If layoutDirection = 1 Then
 				fixed :+ child.marginLeft + child.marginRight
 				If child.growWeight > 0 Or child.requestedWidth = UILayoutFill Then
 					totalGrow :+ Max(child.growWeight, 1)
 				Else
+					child.PreferredSize(contentWidth, contentHeight, preferredWidth, preferredHeight)
 					fixed :+ preferredWidth
 				End If
 			Else
@@ -2062,6 +2062,7 @@ specialized layout algorithm, then recursively lay out child containers.
 				If child.growWeight > 0 Or child.requestedHeight = UILayoutFill Then
 					totalGrow :+ Max(child.growWeight, 1)
 				Else
+					child.PreferredSize(contentWidth, contentHeight, preferredWidth, preferredHeight)
 					fixed :+ preferredHeight
 				End If
 			End If
@@ -2078,7 +2079,18 @@ specialized layout algorithm, then recursively lay out child containers.
 			If Not child.Visible() Then Continue
 			Local preferredWidth:Int
 			Local preferredHeight:Int
-			child.PreferredSize(contentWidth, contentHeight, preferredWidth, preferredHeight)
+			' A growing, stretched child gets both dimensions from this container.
+			' Measuring it would visit every page of a fill-sized tab view.
+			Local grows:Int = child.growWeight > 0
+			Local stretches:Int = child.alignSelf = UIAlignStretch
+			If layoutDirection = 1 Then
+				grows = grows Or child.requestedWidth = UILayoutFill
+				stretches = stretches Or child.requestedHeight = UILayoutFill
+			Else
+				grows = grows Or child.requestedHeight = UILayoutFill
+				stretches = stretches Or child.requestedWidth = UILayoutFill
+			End If
+			If Not grows Or Not stretches Then child.PreferredSize(contentWidth, contentHeight, preferredWidth, preferredHeight)
 			Local childX:Int
 			Local childY:Int
 			Local childWidth:Int
@@ -2086,10 +2098,10 @@ specialized layout algorithm, then recursively lay out child containers.
 			If layoutDirection = 1 Then
 				cursor :+ child.marginLeft
 				childWidth = preferredWidth
-				If child.growWeight > 0 Or child.requestedWidth = UILayoutFill Then ..
+				If grows Then ..
 					childWidth = flexible * Max(child.growWeight, 1) / Max(totalGrow, 1)
 				childHeight = preferredHeight
-				If child.alignSelf = UIAlignStretch Or child.requestedHeight = UILayoutFill Then ..
+				If stretches Then ..
 					childHeight = contentHeight - child.marginTop - child.marginBottom
 				childX = cursor
 				childY = contentY + child.marginTop
@@ -2099,10 +2111,10 @@ specialized layout algorithm, then recursively lay out child containers.
 			Else
 				cursor :+ child.marginTop
 				childHeight = preferredHeight
-				If child.growWeight > 0 Or child.requestedHeight = UILayoutFill Then ..
+				If grows Then ..
 					childHeight = flexible * Max(child.growWeight, 1) / Max(totalGrow, 1)
 				childWidth = preferredWidth
-				If child.alignSelf = UIAlignStretch Or child.requestedWidth = UILayoutFill Then ..
+				If stretches Then ..
 					childWidth = contentWidth - child.marginLeft - child.marginRight
 				childX = contentX + child.marginLeft
 				childY = cursor

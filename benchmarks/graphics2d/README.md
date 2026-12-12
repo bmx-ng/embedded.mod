@@ -1859,3 +1859,54 @@ exclude internal driver copies. Total time includes collecting the region
 counts. The navigation result averages three detail pages and the more
 complex home page. It measures programmatic page switches, excluding touch
 latency. The test returns to the interactive dashboard after both runs.
+
+#### Navigation profile and glyph rendering
+
+A matched rerun used the same verification harness with the renderer from
+`5ce7b84` and with translated text and layout optimizations. Both builds
+used ESP-IDF performance optimization (`-O2`), 512 KiB managed PSRAM and
+the same two scanout buffers. The earlier 107.09 ms sample above did not
+repeat exactly. Use the paired measurements below for the speedup.
+
+| 24-update mean | Original | Optimized |
+| --- | ---: | ---: |
+| Page change through render | 89.528 ms | 20.442 ms |
+| Page change through presentation | 126.079 ms | 55.451 ms |
+| Submitted pixels per switch | 258,408 | 258,408 |
+| Brightness bar through render | 2.142 ms | 2.185 ms |
+| Brightness bar through presentation | 27.674 ms | 27.672 ms |
+
+Separate instrumented runs timed selection, layout, rendering and the glyph
+calls inside icon captions. The icon and caption entries below cover just
+those DrawText calls. Remaining work includes backgrounds, gradients,
+controls, ordinary labels, clip setup and traversal. Timers were removed
+for the measurements above.
+
+| Mean per page change (ms) | Original | Optimized |
+| --- | ---: | ---: |
+| Selection | 0.78 | 0.76 |
+| Layout | 7.20 | 2.93 |
+| Icon glyphs | 60.15 | 1.23 |
+| Caption text | 9.76 | 1.35 |
+| Remaining rendering | 15.58 | 15.39 |
+| Total through render | 93.46 | 21.66 |
+
+| Destination | Original profiled ms | Optimized profiled ms | RGB565 FNV-1a |
+| --- | ---: | ---: | ---: |
+| Lights | 45.79 | 17.38 | 3486032602 |
+| Heating | 48.21 | 18.75 | 1583901419 |
+| Audio | 46.76 | 16.67 | 4139559533 |
+| Home | 233.07 | 33.84 | 4062444581 |
+
+Home alone spent 178 ms on icons before optimization. Caption views with
+a translated origin used mapped per-pixel coverage and individual fills
+for set bits in monochrome glyphs. Graphics2D now translates the pen and
+viewport once per string for addressable, unrotated views. Partial buffers
+also forward coverage masks into the current raster window. Growing children
+whose cross axis stretches can skip measurement during row and column layout.
+
+With `RunBenchmark` enabled, the example also forces one full redraw per
+page and hashes all 768,000 bytes before each swap. It then checks 24
+incremental switches against those references outside the timing loops.
+Both builds reported `HOME,verified=24` and the same four hashes. These
+are framebuffer checks, independent of the physical panel.

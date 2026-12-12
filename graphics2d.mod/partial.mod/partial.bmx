@@ -70,6 +70,11 @@ Type TPartialCanvas Extends TDisplayBuffer
 		strip.DrawCoverageArc(color,l-left,t-top,r-left,b-top,cx-left,cy-top,radius,start,sweep,width)
 	End Method
 
+	Method DrawCoverageMask(mask:Byte Ptr, pitch:Int, w:Int, h:Int, bits:Int, x:Int, y:Int, scale:Int, ..
+			l:Int, t:Int, r:Int, b:Int, color:UInt) Override
+		strip.DrawCoverageMask(mask,pitch,w,h,bits,x-left,y-top,scale,l-left,t-top,r-left,b-top,color)
+	End Method
+
 	Method DrawMono1Mask(mask:Byte Ptr, maskStride:Int, maskWidth:Int, maskHeight:Int, ..
 			x:Int, y:Int, scale:Int, clipX:Int, clipY:Int, clipWidth:Int, clipHeight:Int, ..
 			color:UInt = $ffffff) Override

@@ -10,6 +10,11 @@ Import Embedded.System.Time
 Import Embedded.Drivers.Display.Fonts.Spleen.Size5x8
 Import ESP32.Drivers.Displays.RGB
 Import ESP32.Drivers.Touch.GT1151
+Import "../benchmarks/graphics2d/korvo_scanout_strip.c"
+
+Extern "C"
+	Function FrameHash:UInt(src:Byte Ptr, bytes:Int) = "korvo_frame_hash"
+End Extern
 
 ' Enable for scripted touch checks and two 24-update serial timing runs.
 Const RunBenchmark:Int = False
@@ -156,6 +161,29 @@ Function Measure(ui:TUIContext, navigation:Int)
 	Print "HOME,navigation="+navigation+",frames=24,mean_pixels="+(pixels/24)+",mean_render_us="+(renderUs/24)+",mean_total_us="+(totalUs/24)
 End Function
 
+' Repeat the navigation workload outside the timed loops. Hash before the
+' VSYNC swap, which retargets Frame() to the other scanout buffer.
+Function VerifyPages(ui:TUIContext)
+	Local reference:UInt[4]
+	For Local i:Int = 1 To 4
+		Local page:Int = i Mod 4
+		tabs.SetSelectedIndex(page)
+		ui.InvalidateAll()
+		ui.Render()
+		reference[page] = FrameHash(ui.Frame().Pixels(),ui.Frame().Size())
+		If ui.Present() <= 0 Then RuntimeError "Reference presentation"
+		Print "HOME,page="+page+",hash="+reference[page]
+	Next
+	For Local i:Int = 1 To 24
+		Local page:Int = i Mod 4
+		tabs.SetSelectedIndex(page)
+		If Not ui.Render() Then RuntimeError "Missing page damage"
+		If FrameHash(ui.Frame().Pixels(),ui.Frame().Size()) <> reference[page] Then RuntimeError "Page hash mismatch"
+		If ui.Present() <= 0 Then RuntimeError "Page presentation"
+	Next
+	Print "HOME,verified=24"
+End Function
+
 Function Tap(ui:TUIContext, input:TUITouchInput, touch:TTouchDevice, widget:TUIWidget)
 	Local nx:Int = (widget.X()+widget.Width()/2)*10000/(ui.Frame().Width()-1)
 	Local ny:Int = (widget.Y()+widget.Height()/2)*10000/(ui.Frame().Height()-1)
@@ -203,6 +231,7 @@ If RunBenchmark Then
 	Measure(ui,False)
 	level.SetValue(target)
 	ui.Present()
+	VerifyPages(ui)
 End If
 Print "Home dashboard: PASS"
 If Not touch.StartEvents() Then RuntimeError "Touch polling"
