@@ -355,6 +355,12 @@ Function RunTabTests(touch:TFakeTouch)
 	Local home:TUITabButton = tabs.TabButtonAt(0)
 	Check(home.Y()+home.Height() = tabs.Y()+tabs.Height() And home.Height() = 68,"Bottom tab height")
 	Check(networkPage.Y() = tabs.Y() And networkPage.Y()+networkPage.Height() < home.Y(),"Tab overlaps page")
+	tabs.SetTabHeight(60)
+	navigationUI.Present()
+	Check(home.Height() = 60 And home.Y()+60 = tabs.Y()+tabs.Height(),"Fixed tab height")
+	tabs.SetTabHeight(0)
+	navigationUI.Present()
+	Check(home.Height() = 68,"Restore automatic tab height")
 	touch.x = home.X()+home.Width()/2
 	touch.y = home.Y()+home.Height()-2
 	touch.count = 1

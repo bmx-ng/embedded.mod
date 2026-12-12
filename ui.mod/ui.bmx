@@ -4012,7 +4012,7 @@ Type TUITabView Extends TUIContainer Final
 	End Rem
 	Field selectionHandler(tabView:TUITabView)
 	Private
-	Field tabsBelow:Int, tabMinimumHeight:Int
+	Field tabsBelow:Int, tabMinimumHeight:Int, fixedTabHeight:Int
 
 	Public
 	Rem
@@ -4057,6 +4057,15 @@ Type TUITabView Extends TUIContainer Final
 	Method SetTabsAtBottom(value:Int = True, minimumHeight:Int = 0)
 		tabsBelow = value
 		tabMinimumHeight = Max(0,minimumHeight)
+		_RequestLayout()
+	End Method
+
+	Rem
+	bbdoc: Sets an exact selector row height in pixels, or zero for automatic measurement.
+	about: Overrides the minimum touch height. Allow enough room for all tab styles and icons.
+	End Rem
+	Method SetTabHeight(pixels:Int)
+		fixedTabHeight = Max(0,pixels)
 		_RequestLayout()
 	End Method
 
@@ -4130,7 +4139,10 @@ Type TUITabView Extends TUIContainer Final
 			headerWidth :+ itemWidth
 			If itemHeight > headerHeight Then headerHeight = itemHeight
 		Next
-		If tabButtons.Length Then headerHeight = Max(headerHeight,tabMinimumHeight)
+		If tabButtons.Length Then
+			headerHeight = Max(headerHeight,tabMinimumHeight)
+			If fixedTabHeight Then headerHeight = fixedTabHeight
+		End If
 		If tabButtons.Length > 1 Then headerWidth :+ gap * (tabButtons.Length - 1)
 		Local pageWidth:Int
 		Local pageHeight:Int
@@ -4179,14 +4191,20 @@ Type TUITabView Extends TUIContainer Final
 		Local contentWidth:Int = Max(Width() - paddingLeft - paddingRight, 0)
 		Local contentHeight:Int = Max(Height() - paddingTop - paddingBottom, 0)
 		Local headerHeight:Int
-		For Local button:TUITabButton = EachIn tabButtons
-			Local itemWidth:Int
-			Local itemHeight:Int
-			button.PreferredSize(contentWidth, contentHeight, itemWidth, itemHeight)
-			If itemHeight > headerHeight Then headerHeight = itemHeight
-		Next
 		Local buttonCount:Int = tabButtons.Length
-		If buttonCount Then headerHeight = Min(contentHeight,Max(headerHeight,tabMinimumHeight))
+		If buttonCount Then
+			If fixedTabHeight Then
+				headerHeight = Min(contentHeight,fixedTabHeight)
+			Else
+				For Local button:TUITabButton = EachIn tabButtons
+					Local itemWidth:Int
+					Local itemHeight:Int
+					button.PreferredSize(contentWidth, contentHeight, itemWidth, itemHeight)
+					If itemHeight > headerHeight Then headerHeight = itemHeight
+				Next
+				headerHeight = Min(contentHeight,Max(headerHeight,tabMinimumHeight))
+			End If
+		End If
 		Local barY:Int = contentY
 		If tabsBelow Then barY :+ contentHeight-headerHeight
 		Local buttonWidth:Int
