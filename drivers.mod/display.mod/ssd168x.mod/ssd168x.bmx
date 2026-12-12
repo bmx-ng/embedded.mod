@@ -344,8 +344,15 @@ Type TSSD168xDisplay Extends TDisplay
 			SleepMilliseconds(20)
 		End If
 		While GPIOGet(busyPin)
-			If MonotonicMilliseconds() - started >= timeout Then Return False
-			SleepMilliseconds(10)
+			Local elapsed:ULong = MonotonicMilliseconds() - started
+			If elapsed >= timeout Then Return False
+			' At 100 Hz the ESP32 runtime busy-waits for 10 ms sleeps.
+			' Let the idle task run during long refreshes without slowing short updates.
+			If elapsed >= 1000 Then
+				SleepMilliseconds(25)
+			Else
+				SleepMilliseconds(10)
+			End If
 		Wend
 		Return True
 	End Method
