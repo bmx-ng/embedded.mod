@@ -783,7 +783,9 @@ The [counter test](../tests/hardware/display/ssd1683_p4_nano_partial.bmx)
 uses the same wiring and build options as the static diagnostic. On the
 ESP32-P4-NANO, the initial 0 took 4,987 ms and digits 1 through 9 took
 676–684 ms each at 2 MHz. These times include SPI transfers and the BUSY
-wait. The test leaves 9 visible and requests deep sleep.
+wait. On the WeAct Studio 4.2-inch 400x300 monochrome module, each new
+digit was clear with no visible ghosting or other obvious artifacts across
+the nine partial updates. The test leaves 9 visible and requests deep sleep.
 
 The [one-shot diagnostic](../tests/hardware/display/ssd1683_p4_nano_bringup.bmx)
 uses the ESP32-P4-NANO P1 header at 2 MHz SPI, mode 0.
