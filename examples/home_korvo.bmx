@@ -264,6 +264,9 @@ If RunBenchmark Then
 	ProfileNavigation(TNavigationProfile(ui),homeCache,True,False,24)
 	ProfileNavigation(TNavigationProfile(ui),homeCache,True,True,NavigationSamples)
 	VerifyPages(ui,NavigationSamples)
+	ProfileNavigation(TNavigationProfile(ui),homeCache,True,False,NavigationSamples,True)
+	ProfileNavigation(TNavigationProfile(ui),homeCache,True,True,NavigationSamples,True)
+	VerifyChangingPages(ui,homeCache,NavigationSamples)
 	VerifyChanges(ui)
 End If
 Print "Home dashboard: PASS"

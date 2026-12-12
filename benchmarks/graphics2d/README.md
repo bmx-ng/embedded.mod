@@ -1995,3 +1995,31 @@ hashes 3486032602, 1583901419, 4139559533 and 4062444581 respectively.
 The steady cadence applies to this warmed workload. Changing the key,
 rebuilding a snapshot or restoring a deferred page for a smaller update
 can take longer.
+
+#### Changing Home between visits
+
+The benchmark also runs two 240-switch sequences with deferred preservation
+enabled. While Audio is still selected, it changes brightness just before
+each return to Home. Warmup ends at 10%. The 60 measured visits progress
+from 11% to 70%. Home render time includes the ordinary brightness callback,
+setting the bar to its settled value, selecting the page and rendering it.
+Each sequence visits Lights, Heating, Audio and Home in that order.
+
+| Korvo at -O2 | Home render | Home wait | Home total | Mean across pages | VSYNCs / switches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unchanged, cached | 21.35 ms | 3.13 ms | 28.10 ms | 28.25 ms | 240 / 240 |
+| Changing, cache disabled | 34.32 ms | 18.55 ms | 56.66 ms | 35.32 ms | 300 / 240 |
+| Changing, cache enabled | 44.86 ms | 7.93 ms | 56.35 ms | 35.32 ms | 300 / 240 |
+
+Both changing runs needed two refreshes for every Home return and one
+for each other switch. Rebuilding the whole snapshot added 10.54 ms to
+Home rendering on average. Drawing Home alone already exceeded the 28.25 ms
+interval. The 24 KiB cache recorded 60 misses, zero hits and zero overflows.
+The last snapshot used 21,044 bytes.
+
+Outside the timing loop, the benchmark records a full-frame hash for each
+switch with caching and deferred preservation disabled and a forced full
+repaint. It then repeats the sequence with both enabled and normal damage
+tracking. All 240 changed-workload frames matched their corresponding
+references (`HOME,changing_verified=240`). The unchanged replay also
+matched all 240 frames against the original four page hashes.
