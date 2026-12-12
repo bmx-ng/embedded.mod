@@ -46,3 +46,14 @@ python3 tools/iconfont.py fa-solid-900.ttf IconsFontAwesome6.bmx \
     arrow-left battery-full bell check circle-info clock gear house \
     temperature-half volume-high wifi xmark --root .. --module Embedded.UI.Icons
 ```
+
+The [home dashboard](../../examples/home_korvo.bmx) uses a separate 2,464-byte
+subset under the same [font licence](FONT-LICENSE.txt). Import
+`Embedded.UI.Icons.Home` on its own. To regenerate it with the same input files,
+run the following command from embedded.mod.
+
+```sh
+python3 tools/iconfont.py fa-solid-900.ttf IconsFontAwesome6.bmx \
+    house lightbulb temperature-half volume-high sun moon power-off wifi \
+    --root .. --module Embedded.UI.Icons.Home
+```

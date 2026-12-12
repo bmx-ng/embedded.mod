@@ -817,7 +817,7 @@ adjustment that changes the value calls `OnChange()` and emits
 
 ## Named icon glyphs
 
-Buttons, list items and labels (including `header.TitleLabel()`) accept a
+Buttons, tab selectors, list items and labels (including `header.TitleLabel()`) accept a
 single glyph from a separate bitmap font. The optional
 [Embedded.UI.Icons](icons.mod/README.md) module supplies 12 Font Awesome
 Free Solid icons. Import it only where needed.
@@ -833,12 +833,52 @@ Local signal:TUILabel = ui.Root().Label("Connected")
 signal.SetIconGlyph(icons, TIconsFontAwesome6.ICON_WIFI, True, 8, $40e090)
 ```
 
-`SetIconGlyph(font, glyph, trailing, gap, tint)` uses the current caption
+`SetIconGlyph(font, glyph, position, gap, tint, scale)` uses the current caption
 foreground by default, including state changes. The default position is
-leading with a four-pixel gap. An empty caption has no gap. The icon keeps
-its native pixel size when the caption font or scale changes. A missing
+leading with a four-pixel gap. An empty caption has no gap. The icon has its own integer scale, default 1. Pass `UIIconLeading`,
+`UIIconTrailing`, `UIIconAbove` or `UIIconBelow` as the position. The original
+False and True arguments still select leading and trailing placement.
+`SetIcon()` accepts the same positions for intrinsic-size images. Above and
+below centre the icon and text horizontally. A missing
 glyph or more than one code point returns False and keeps the previous
 icon. `GetIconGlyph()` returns the selected string. `SetIcon(image)`
 replaces it and `SetIcon(Null)` clears either kind.
 
 See [the Korvo touch demo](../tests/touch_icons.bmx) for an interactive grid.
+
+## Bottom navigation and presets
+
+A tab view can serve as a bottom bar. Each page retains its controls and
+state. Touch and focus use the entire selector, including its caption.
+
+```blitzmax
+Import Embedded.UI.Icons.Home
+
+Local icons:TBitmapFont = TIconsFontAwesome6.Font()
+Local tabs:TUITabView = ui.Root().TabView()
+tabs.SetGrow()
+tabs.SetTabsAtBottom(True, 84)
+Local home:TUITabPage = tabs.Page("Home", icons, TIconsFontAwesome6.ICON_HOUSE)
+Local lights:TUITabPage = tabs.Page("Lights", icons, TIconsFontAwesome6.ICON_LIGHTBULB)
+lights.Slider(0, 100, 80)
+
+Local presets:TUISegmentedControl = home.SegmentedControl()
+presets.SetHeight(80)
+presets.AddItem("Day", icons, TIconsFontAwesome6.ICON_SUN)
+presets.AddItem("Night", icons, TIconsFontAwesome6.ICON_MOON)
+```
+
+Tabs default to icons above text and segments to leading icons. Pass a
+fourth position argument to change either. Use `tabs.TabButtonAt(index)`
+to set an image, tint, gap or scale after page creation. The active selector
+uses `theme.controlActive`. `SetTabsAtBottom(False)` restores top placement.
+The height argument is a minimum in display pixels, limited by the available
+space. `presets.ClearSelection()` silently removes the highlight after a
+manual adjustment, allowing the same preset to be selected again.
+
+The [Korvo home example](../examples/home_korvo.bmx) uses simulated values.
+Tap a tile or a tab to open its controls. Day, Night and Away change all
+three values and animate the brightness bar. The example selects a 90%
+threshold for promoting dirty regions to a full-frame submission with
+`ui.Graphics().SetDirtyFullThreshold(90)`. The default is 60%. This affects
+presentation after UI rendering. The fixed region capacity still applies.

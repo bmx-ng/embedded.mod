@@ -1,0 +1,220 @@
+' Copyright (c) 2026 Bruce A Henderson and contributors. SPDX-License-Identifier: Zlib
+' Simulated home controls on the S31 Korvo-1. No network or appliances required.
+SuperStrict
+Framework BRL.StandardIO
+Import BRL.System
+Import BRL.SystemDefault
+Import Embedded.UI.Interactive
+Import Embedded.UI.Icons.Home
+Import Embedded.System.Time
+Import Embedded.Drivers.Display.Fonts.Spleen.Size5x8
+Import ESP32.Drivers.Displays.RGB
+Import ESP32.Drivers.Touch.GT1151
+
+' Enable for scripted touch checks and two 24-update serial timing runs.
+Const RunBenchmark:Int = False
+
+Global icons:TBitmapFont = TIconsFontAwesome6.Font()
+Global tabs:TUITabView
+Global lights:TUIButton, heating:TUIButton, audio:TUIButton
+Global brightness:TUISlider, volume:TUISlider, degrees:TUIStepper
+Global level:TUIProgressBar
+Global mode:TUISegmentedControl
+Global lightText:TUILabel, soundText:TUILabel
+Global target:Int = 80
+
+Function OpenRoom(button:TUIButton)
+	If button = lights Then tabs.SetSelectedIndex(1)
+	If button = heating Then tabs.SetSelectedIndex(2)
+	If button = audio Then tabs.SetSelectedIndex(3)
+End Function
+
+Function Tile:TUIButton(row:TUIRow, glyph:String, base:UInt, finish:UInt)
+	Local button:TUIButton = row.Button()
+	button.SetGrow()
+	button.SetSurfacePalette(TUISurfacePalette.Create(base,finish,GraphicsGradientVertical))
+	button.SetIconGlyph(icons,glyph,UIIconAbove,14,$ffffff,2)
+	button.OnClick(OpenRoom)
+	Return button
+End Function
+
+Function LevelChanged(slider:TUISlider)
+	mode.ClearSelection()
+	If slider = brightness Then
+		target = slider.Value()
+		lights.SetText("Lights  "+target+"%")
+		lightText.SetText("Brightness  "+target+"%")
+	Else
+		audio.SetText("Audio  "+slider.Value()+"%")
+		soundText.SetText("Volume  "+slider.Value()+"%")
+	End If
+End Function
+
+Function HeatChanged(stepper:TUIStepper)
+	mode.ClearSelection()
+	heating.SetText("Heat  "+stepper.Value()+" C")
+End Function
+
+Function SceneChanged(control:TUISegmentedControl)
+	Local preset:Int = control.SelectedIndex()
+	Select preset
+		Case 0
+			brightness.SetValue(80)
+			degrees.SetValue(21)
+			volume.SetValue(40)
+		Case 1
+			brightness.SetValue(30)
+			degrees.SetValue(19)
+			volume.SetValue(15)
+		Case 2
+			brightness.SetValue(0)
+			degrees.SetValue(16)
+			volume.SetValue(0)
+	End Select
+	LevelChanged(brightness)
+	LevelChanged(volume)
+	HeatChanged(degrees)
+	control.SetSelectedIndex(preset)
+End Function
+
+Function BuildHome(ui:TUIContext)
+	Local root:TUIColumn = ui.Root()
+	root.SetPaddingEdges(20,16,20,16)
+	root.SetGap(12)
+	Local heading:TUIRow = root.Row()
+	heading.SetHeight(40)
+	Local title:TUILabel = heading.Label("My home")
+	title.SetGrow()
+	title.SetIconGlyph(icons,TIconsFontAwesome6.ICON_HOUSE,UIIconLeading,12,$53e2c3)
+	Local link:TUILabel = heading.Label("Demo")
+	link.SetIconGlyph(icons,TIconsFontAwesome6.ICON_WIFI,UIIconTrailing,10,$53e2c3)
+
+	tabs = root.TabView()
+	tabs.SetGrow()
+	tabs.SetGap(12)
+	tabs.SetTabsAtBottom(True,84)
+	Local home:TUITabPage = tabs.Page("Home",icons,TIconsFontAwesome6.ICON_HOUSE)
+	Local lighting:TUITabPage = tabs.Page("Lights",icons,TIconsFontAwesome6.ICON_LIGHTBULB)
+	Local climate:TUITabPage = tabs.Page("Heating",icons,TIconsFontAwesome6.ICON_TEMPERATURE_HALF)
+	Local sound:TUITabPage = tabs.Page("Audio",icons,TIconsFontAwesome6.ICON_VOLUME_HIGH)
+	home.SetGap(14)
+	Local tiles:TUIRow = home.Row()
+	tiles.SetGap(12)
+	tiles.SetGrow()
+	lights = Tile(tiles,TIconsFontAwesome6.ICON_LIGHTBULB,$ad6427,$713d24)
+	heating = Tile(tiles,TIconsFontAwesome6.ICON_TEMPERATURE_HALF,$b74e66,$6b344e)
+	audio = Tile(tiles,TIconsFontAwesome6.ICON_VOLUME_HIGH,$5657ae,$343663)
+	level = home.ProgressBar(0,100,80)
+	level.SetHeight(24)
+	mode = home.SegmentedControl()
+	mode.SetHeight(80)
+	mode.AddItem("Day",icons,TIconsFontAwesome6.ICON_SUN)
+	mode.AddItem("Night",icons,TIconsFontAwesome6.ICON_MOON)
+	mode.AddItem("Away",icons,TIconsFontAwesome6.ICON_POWER_OFF)
+	mode.OnSelectionChanged(SceneChanged)
+
+	For Local page:TUITabPage = EachIn [lighting,climate,sound]
+		page.SetPaddingEdges(40,48,40,0)
+		page.SetGap(24)
+	Next
+	lightText = lighting.Label()
+	brightness = lighting.Slider(0,100,80)
+	brightness.SetHeight(92)
+	brightness.OnChange(LevelChanged)
+	climate.Label("Target temperature (C)")
+	degrees = climate.Stepper(12,30,21)
+	degrees.SetHeight(92)
+	degrees.OnChange(HeatChanged)
+	soundText = sound.Label()
+	volume = sound.Slider(0,100,40)
+	volume.SetHeight(92)
+	volume.OnChange(LevelChanged)
+	SceneChanged(mode)
+End Function
+
+' Measure complete updates, including presentation. Keep serial output outside the loop.
+Function Measure(ui:TUIContext, navigation:Int)
+	Local pixels:Int, renderUs:ULong, totalUs:ULong
+	Local g:TEmbedded2DContext = ui.Graphics()
+	For Local i:Int = 1 To 24
+		Local start:ULong = MonotonicMicroseconds()
+		If navigation Then
+			tabs.SetSelectedIndex(i Mod 4)
+		Else
+			level.SetValue(80-i*3)
+		End If
+		If Not ui.Render() Then RuntimeError "Missing damage"
+		Local rendered:ULong = MonotonicMicroseconds()
+		For Local j:Int = 0 Until g.DirtyRegionCount()
+			Local x:Int,y:Int,w:Int,h:Int
+			If g.DirtyRegion(j,x,y,w,h) Then pixels :+ w*h
+		Next
+		If ui.Present() <= 0 Then RuntimeError "Presentation failed"
+		renderUs :+ rendered-start
+		totalUs :+ MonotonicMicroseconds()-start
+	Next
+	Print "HOME,navigation="+navigation+",frames=24,mean_pixels="+(pixels/24)+",mean_render_us="+(renderUs/24)+",mean_total_us="+(totalUs/24)
+End Function
+
+Function Tap(ui:TUIContext, input:TUITouchInput, touch:TTouchDevice, widget:TUIWidget)
+	Local nx:Int = (widget.X()+widget.Width()/2)*10000/(ui.Frame().Width()-1)
+	Local ny:Int = (widget.Y()+widget.Height()/2)*10000/(ui.Frame().Height()-1)
+	input.HandleEvent(CreateEvent(EVENT_TOUCHDOWN,touch,0,0,nx,ny))
+	ui.Present()
+	input.HandleEvent(CreateEvent(EVENT_TOUCHUP,touch,0,0,nx,ny))
+	ui.Present()
+End Function
+
+Delay(1800)
+Local panel:TESP32RGBDisplay = TESP32RGBDisplay.Create(ESP32S31Korvo1ST7262Config())
+If Not panel Then RuntimeError "Korvo panel"
+Local cfg:TGT1151Config = ESP32S31Korvo1GT1151Config()
+cfg.orientation = panel.Orientation()
+Local touch:TTouchDevice = TGT1151Touch.Create(cfg,False)
+Local theme:TUITheme = TUITheme.Dark(Spleen5x8Font())
+theme.SetFont(Spleen5x8Font(),3)
+theme.screen.background = $0c1522
+theme.button.background = $1b2b40
+theme.button.borderWidth = 0
+theme.button.cornerRadius = 14
+theme.buttonPressed.cornerRadius = 14
+theme.controlActive.background = $116d69
+theme.controlActive.cornerRadius = 14
+theme.controlActive.borderWidth = 0
+theme.progressFill.background = $53e2c3
+Local ui:TUIContext = TUIContext.Create(panel,theme)
+Local input:TUITouchInput = TUITouchInput.Attach(ui,touch)
+If Not input Then RuntimeError "Touch binding"
+ui.Graphics().SetDirtyFullThreshold(90)
+BuildHome(ui)
+ui.Present()
+If RunBenchmark Then
+	Tap(ui,input,touch,lights)
+	If tabs.SelectedIndex() <> 1 Then RuntimeError "Lights tile"
+	Tap(ui,input,touch,tabs.TabButtonAt(0))
+	If tabs.SelectedIndex() <> 0 Then RuntimeError "Home tab"
+	Tap(ui,input,touch,mode)
+	If target <> 30 Then RuntimeError "Night preset"
+	mode.SetSelectedIndex(0)
+	SceneChanged(mode)
+	ui.ClearFocus()
+	ui.Present()
+	Measure(ui,True)
+	Measure(ui,False)
+	level.SetValue(target)
+	ui.Present()
+End If
+Print "Home dashboard: PASS"
+If Not touch.StartEvents() Then RuntimeError "Touch polling"
+Local lastTick:UInt = UInt(MilliSecs())
+While True
+	PollSystem()
+	Local now:UInt = UInt(MilliSecs())
+	If now-lastTick >= 16 Then
+		Local stepSize:Int = Min(100,Int(now-lastTick))/4
+		lastTick = now
+		level.SetValue(level.Value()+Max(-stepSize,Min(stepSize,target-level.Value())))
+	End If
+	ui.Present()
+	Delay(5)
+Wend

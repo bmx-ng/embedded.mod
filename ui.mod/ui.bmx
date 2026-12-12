@@ -47,6 +47,12 @@ Rem
 bbdoc: Stretches a widget across the available cross-axis space.
 End Rem
 Const UIAlignStretch:Int = 3
+
+' The first two values preserve the original Boolean trailing argument.
+Const UIIconLeading:Int = 0
+Const UIIconTrailing:Int = 1
+Const UIIconAbove:Int = 2
+Const UIIconBelow:Int = 3
 Rem
 bbdoc: Maximum number of independent dirty rectangles retained by a UI context.
 End Rem
@@ -3105,19 +3111,20 @@ callback and emits EVENT_UISELECTIONCHANGED.
 End Type
 
 Rem
-bbdoc: Caption widget supporting an optional intrinsic-size leading or trailing image or font glyph.
+bbdoc: Caption widget supporting an optional image or scalable font glyph alongside, above or below its text.
 End Rem
 Type TUIIconCaption Extends TUIWidget Abstract
 	Field captionIcon:TEmbeddedImage
 	Field iconFont:TBitmapFont, iconGlyph:String
-	Field iconGap:Int, iconTrailing:Int, iconTint:UInt
+	Field iconGap:Int, iconTrailing:Int, iconTint:UInt, iconScale:Int = 1
 
-	Method SetIcon(image:TEmbeddedImage, trailing:Int = False, gap:Int = 4, tint:UInt = $ffffff)
+	Method SetIcon(image:TEmbeddedImage, position:Int = UIIconLeading, gap:Int = 4, tint:UInt = $ffffff)
 		captionIcon = image
 		iconFont = Null
 		iconGlyph = ""
 		iconGap = Max(0,gap)
-		iconTrailing = trailing
+		iconTrailing = position
+		iconScale = 1
 		iconTint = tint
 		_Invalidate()
 		_RequestLayout()
@@ -3125,13 +3132,15 @@ Type TUIIconCaption Extends TUIWidget Abstract
 
 	Rem
 	bbdoc: Sets a single icon in its own bitmap font. The default tint follows the caption foreground.
-	about: Returns False for a missing or invalid glyph and keeps the previous icon. SetIcon(Null) clears either kind.
+	about: Use UIIconLeading, UIIconTrailing, UIIconAbove or UIIconBelow. Integer scale affects only the glyph.
+	Returns False for a missing or invalid glyph and keeps the previous icon. SetIcon(Null) clears either kind.
 	End Rem
-	Method SetIconGlyph:Int(font:TBitmapFont, glyph:String, trailing:Int = False, gap:Int = 4, tint:UInt = $ffffffff:UInt)
+	Method SetIconGlyph:Int(font:TBitmapFont, glyph:String, position:Int = UIIconLeading, gap:Int = 4, tint:UInt = $ffffffff:UInt, scale:Int = 1)
 		If Not font Or Not font.HasSingleGlyph(glyph) Then Return False
-		SetIcon(Null,trailing,gap,tint)
+		SetIcon(Null,position,gap,tint)
 		iconFont = font
 		iconGlyph = glyph
+		iconScale = Max(1,scale)
 		Return True
 	End Method
 
@@ -3143,55 +3152,103 @@ Type TUIIconCaption Extends TUIWidget Abstract
 	End Method
 
 	Method _IconHeight:Int()
-		If iconFont Then Return iconFont.LineHeight()
+		If iconFont Then Return iconFont.LineHeight()*iconScale
 		If captionIcon Then Return captionIcon.Height()
 		Return 0
 	End Method
 
+	Method _IconWidth:Int()
+		If iconFont Then Return iconFont.TextWidth(iconGlyph,iconScale)
+		If captionIcon Then Return captionIcon.Width()
+		Return 0
+	End Method
+
+	Method _VerticalIcon:Int()
+		Return iconTrailing = UIIconAbove Or iconTrailing = UIIconBelow
+	End Method
+
 	Method _IconSpace:Int(text:String)
-		Local width:Int
-		If iconFont Then
-			width = iconFont.TextWidth(iconGlyph)
-		ElseIf captionIcon Then
-			width = captionIcon.Width()
+		If _VerticalIcon() Or (Not iconFont And Not captionIcon) Then Return 0
+		If text.Length Then Return _IconWidth()+iconGap
+		Return _IconWidth()
+	End Method
+
+	Method _MeasureIcon(text:String, w:Int Var, h:Int Var)
+		If _VerticalIcon() Then
+			w = Max(w,_IconWidth())
+			If text.Length Then
+				h :+ _IconHeight()+iconGap
+			Else
+				h = _IconHeight()
+			End If
 		Else
-			Return 0
+			w :+ _IconSpace(text)
+			h = Max(h,_IconHeight())
 		End If
-		If text.Length Then width :+ iconGap
-		Return width
 	End Method
 
 	Method _DrawIconCaption(g:TEmbedded2DContext, style:TUIStyle, caption:String, centered:Int, wrap:Int = False)
-		Local w:Int = Width()-style.paddingLeft-style.paddingRight
-		Local h:Int = Height()-style.paddingTop-style.paddingBottom
-		If Not g.BeginView(X()+style.paddingLeft,Y()+style.paddingTop,w,h) Then Return
+		_DrawCaptionAt(g,style,caption,centered,wrap,X(),Y(),Width(),Height())
+	End Method
+
+	Method _DrawCaptionAt(g:TEmbedded2DContext, style:TUIStyle, caption:String, centered:Int, wrap:Int, ..
+			x0:Int,y0:Int,w:Int,h:Int)
+		w :- style.paddingLeft+style.paddingRight
+		h :- style.paddingTop+style.paddingBottom
+		If w <= 0 Or h <= 0 Then Return
+		If Not g.BeginView(x0+style.paddingLeft,y0+style.paddingTop,w,h) Then Return
 		Local space:Int = _IconSpace(caption)
 		Local available:Int = Max(0,w-space)
-		Local textWidth:Int
-		If style.font Then textWidth = Min(available,style.font.TextWidth(caption,style.fontScale))
-		Local left:Int
-		If centered Then left = Max(0,(w-textWidth-space)/2)
-		Local ix:Int = left, tx:Int = left
-		If iconTrailing Then
-			If caption.Length Then ix :+ textWidth+iconGap
+		Local tw:Int, th:Int
+		If style.font And caption.Length Then
+			tw = Min(available,style.font.TextWidth(caption,style.fontScale))
+			th = style.font.LineHeight()*style.fontScale
+		End If
+		Local ix:Int, iy:Int = (h-_IconHeight())/2, tx:Int, ty:Int
+		Local textH:Int = h, alignment:Int = TextAlignLeft
+		If _VerticalIcon() Then
+			Local separation:Int
+			If caption.Length Then separation = iconGap
+			textH = Max(0,h-_IconHeight()-separation)
+			If Not wrap Then textH = Min(textH,th)
+			iy = Max(0,(h-_IconHeight()-separation-textH)/2)
+			ty = iy
+			If iconTrailing = UIIconAbove Then
+				ty :+ _IconHeight()+separation
+			Else
+				iy :+ textH+separation
+			End If
+			ix = (w-_IconWidth())/2
+			If wrap Then
+				alignment = TextAlignCenter
+			Else
+				tx = (w-tw)/2
+				available = tw
+			End If
 		Else
-			tx :+ space
+			If centered Then ix = Max(0,(w-tw-space)/2)
+			tx = ix
+			If iconTrailing Then
+				If caption.Length Then ix :+ tw+iconGap
+			Else
+				tx :+ space
+			End If
 		End If
 		g.SetColorValue(iconTint)
 		If iconFont Then
 			If iconTint = $ffffffff:UInt Then g.SetColorValue(style.foreground)
 			g.SetFont(iconFont)
-			g.DrawText(iconGlyph,ix,(h-iconFont.LineHeight())/2)
+			g.DrawText(iconGlyph,ix,iy,iconScale)
 		Else
-			g.DrawImage(captionIcon,ix,(h-captionIcon.Height())/2)
+			g.DrawImage(captionIcon,ix,iy)
 		End If
-		If style.font And g.BeginView(tx,0,available,h) Then
+		If style.font And caption.Length And textH > 0 And available > 0 And g.BeginView(tx,ty,available,textH) Then
 			g.SetFont(style.font)
 			g.SetColorValue(style.foreground)
 			If wrap Then
-				g.DrawTextBox(caption,0,0,available,h,TextAlignLeft,style.fontScale)
+				g.DrawTextBox(caption,0,0,available,textH,alignment,style.fontScale)
 			Else
-				g.DrawText(caption,0,(h-style.font.LineHeight()*style.fontScale)/2,style.fontScale)
+				g.DrawText(caption,0,(textH-th)/2,style.fontScale)
 			End If
 			g.EndView()
 		End If
@@ -3269,8 +3326,8 @@ Type TUIListItem Extends TUIIconCaption Final
 			lineHeight = style.font.LineHeight() * style.fontScale
 			textWidth = style.font.TextWidth(itemText, style.fontScale)
 		End If
-		If captionIcon Or iconFont Then lineHeight = Max(lineHeight,_IconHeight())
-		width = textWidth + _IconSpace(itemText) + style.paddingLeft + style.paddingRight
+		If captionIcon Or iconFont Then _MeasureIcon(itemText,textWidth,lineHeight)
+		width = textWidth + style.paddingLeft + style.paddingRight
 		height = lineHeight + style.paddingTop + style.paddingBottom
 		If Context() And Context().Theme() Then
 			height = Max(height, Context().Theme().selectionMinimumHeight)
@@ -3826,7 +3883,7 @@ End Type
 Rem
 bbdoc: Focusable tab selector owned and configured by a TUITabView.
 End Rem
-Type TUITabButton Extends TUIWidget Final
+Type TUITabButton Extends TUIIconCaption Final
 	Public
 	Rem
 	bbdoc: Tab view that owns this selector.
@@ -3869,6 +3926,7 @@ Type TUITabButton Extends TUIWidget Final
 			lineHeight = style.font.LineHeight() * style.fontScale
 			textWidth = style.font.TextWidth(tabText, style.fontScale)
 		End If
+		If captionIcon Or iconFont Then _MeasureIcon(tabText,textWidth,lineHeight)
 		width = textWidth + style.paddingLeft + style.paddingRight
 		height = lineHeight + style.paddingTop + style.paddingBottom
 	End Method
@@ -3880,6 +3938,10 @@ Type TUITabButton Extends TUIWidget Final
 		If style.borderWidth > 0 Then
 			graphics.SetColorValue(style.border)
 			graphics.DrawRoundRect(X(), Y(), Width(), Height(), style.cornerRadius)
+		End If
+		If captionIcon Or iconFont Then
+			_DrawIconCaption(graphics,style,tabText,True)
+			Return
 		End If
 		If style.font Then
 			graphics.SetFont(style.font)
@@ -3937,6 +3999,8 @@ Type TUITabView Extends TUIContainer Final
 	bbdoc: Optional callback invoked after interactive tab selection.
 	End Rem
 	Field selectionHandler(tabView:TUITabView)
+	Private
+	Field tabsBelow:Int, tabMinimumHeight:Int
 
 	Public
 	Rem
@@ -3949,13 +4013,17 @@ Type TUITabView Extends TUIContainer Final
 	Rem
 	bbdoc: Adds one tab selector and its retained content page.
 	param: Text displayed by the tab selector.
-	returns: The new page container.
+	param: Optional icon font.
+	param: A single glyph in the icon font.
+	param: Icon position, default UIIconAbove.
+	returns: The new page container. Missing glyphs leave the text visible.
 	End Rem
-	Method Page:TUITabPage(title:String)
+	Method Page:TUITabPage(title:String, font:TBitmapFont = Null, glyph:String = "", position:Int = UIIconAbove)
 		Local button:TUITabButton = New TUITabButton
 		button.tabOwner = Self
 		button.tabIndex = tabButtons.Length
 		button.tabText = title
+		If font Then button.SetIconGlyph(font,glyph,position)
 		Local page:TUITabPage = New TUITabPage
 		tabButtons = tabButtons[..tabButtons.Length + 1]
 		tabPages = tabPages[..tabPages.Length + 1]
@@ -3969,6 +4037,15 @@ Type TUITabView Extends TUIContainer Final
 			page.SetVisible(False)
 		End If
 		Return page
+	End Method
+
+	Rem
+	bbdoc: Places the selectors below or above the content, with an optional minimum touch height.
+	End Rem
+	Method SetTabsAtBottom(value:Int = True, minimumHeight:Int = 0)
+		tabsBelow = value
+		tabMinimumHeight = Max(0,minimumHeight)
+		_RequestLayout()
 	End Method
 
 	Rem
@@ -4041,6 +4118,7 @@ Type TUITabView Extends TUIContainer Final
 			headerWidth :+ itemWidth
 			If itemHeight > headerHeight Then headerHeight = itemHeight
 		Next
+		If tabButtons.Length Then headerHeight = Max(headerHeight,tabMinimumHeight)
 		If tabButtons.Length > 1 Then headerWidth :+ gap * (tabButtons.Length - 1)
 		Local pageWidth:Int
 		Local pageHeight:Int
@@ -4069,9 +4147,13 @@ Type TUITabView Extends TUIContainer Final
 		If value < 0 Or value >= tabPages.Length Or selectedTab = value Then Return
 		Local previous:Int = selectedTab
 		selectedTab = value
-		If previous >= 0 Then tabPages[previous].SetVisible(False)
+		' Visibility changes invalidate the content. Only two selectors change state.
+		If previous >= 0 Then
+			tabPages[previous].SetVisible(False)
+			tabButtons[previous].Invalidate()
+		End If
 		tabPages[selectedTab].SetVisible(True)
-		_Invalidate()
+		tabButtons[selectedTab].Invalidate()
 		_RequestLayout()
 		If notify Then
 			If selectionHandler Then selectionHandler(Self)
@@ -4092,16 +4174,21 @@ Type TUITabView Extends TUIContainer Final
 			If itemHeight > headerHeight Then headerHeight = itemHeight
 		Next
 		Local buttonCount:Int = tabButtons.Length
+		If buttonCount Then headerHeight = Min(contentHeight,Max(headerHeight,tabMinimumHeight))
+		Local barY:Int = contentY
+		If tabsBelow Then barY :+ contentHeight-headerHeight
 		Local buttonWidth:Int
 		If buttonCount > 0 Then buttonWidth = Max((contentWidth - gap * (buttonCount - 1)) / buttonCount, 0)
 		Local cursorX:Int = contentX
 		For Local button:TUITabButton = EachIn tabButtons
-			button._SetBounds(cursorX, contentY, buttonWidth, headerHeight)
+			If button.tabIndex = buttonCount-1 Then buttonWidth = Max(0,contentX+contentWidth-cursorX)
+			button._SetBounds(cursorX, barY, buttonWidth, headerHeight)
 			cursorX :+ buttonWidth + gap
 		Next
 		Local pageY:Int = contentY + headerHeight
 		If headerHeight > 0 Then pageY :+ gap
 		Local pageHeight:Int = Max(contentY + contentHeight - pageY, 0)
+		If tabsBelow Then pageY = contentY
 		For Local page:TUITabPage = EachIn tabPages
 			page._SetBounds(contentX, pageY, contentWidth, pageHeight)
 			If page.Visible() Then page._LayoutChildren()
@@ -4215,10 +4302,7 @@ Type TUILabel Extends TUIIconCaption Final
 				height = style.font.LineHeight() * style.fontScale * lineCount
 			End If
 		End If
-		If captionIcon Or iconFont Then
-			width :+ _IconSpace(labelText)
-			height = Max(height,_IconHeight())
-		End If
+		If captionIcon Or iconFont Then _MeasureIcon(labelText,width,height)
 		width :+ style.paddingLeft + style.paddingRight
 		height :+ style.paddingTop + style.paddingBottom
 		If requestedWidth >= 0 Then width = requestedWidth
@@ -4422,10 +4506,7 @@ Type TUIButton Extends TUIIconCaption
 			If normalImage.Width() > width Then width = normalImage.Width()
 			If normalImage.Height() > height Then height = normalImage.Height()
 		End If
-		If captionIcon Or iconFont Then
-			width :+ _IconSpace(buttonText)
-			height = Max(height,_IconHeight())
-		End If
+		If captionIcon Or iconFont Then _MeasureIcon(buttonText,width,height)
 		width :+ style.paddingLeft + style.paddingRight
 		height :+ style.paddingTop + style.paddingBottom
 		If Context() And Context().Theme() Then
@@ -5359,6 +5440,7 @@ invoke the callback and emit EVENT_UISELECTIONCHANGED.
 End Rem
 Type TUISegmentedControl Extends TUIWidget Final
 	Private
+	Field itemIcons:TUILabel[]
 	Field itemNames:String[] = New String[0]
 	Field selectedIndex:Int = -1
 	Field selectionHandler(control:TUISegmentedControl)
@@ -5373,14 +5455,26 @@ Type TUISegmentedControl Extends TUIWidget Final
 	End Method
 
 	Rem
-	bbdoc: Appends one labeled segment.
+	bbdoc: Appends one labeled segment with an optional icon.
 	param: Segment text.
-	returns: Zero-based index of the appended segment.
+	param: Optional icon font.
+	param: A single glyph in the icon font.
+	param: Icon position, default UIIconLeading.
+	returns: Zero-based index of the appended segment, or -1 for an unsupported glyph.
 	End Rem
-	Method AddItem:Int(text:String)
+	Method AddItem:Int(text:String, font:TBitmapFont = Null, glyph:String = "", position:Int = UIIconLeading)
+		If font And Not font.HasSingleGlyph(glyph) Then Return -1
 		If Not text Then text = ""
 		itemNames = itemNames[..itemNames.Length + 1]
 		itemNames[itemNames.Length - 1] = text
+		If font Then
+			' Only icon segments need caption storage. They share the control's hit target and focus.
+			If Not itemIcons Then itemIcons = New TUILabel[0]
+			itemIcons = itemIcons[..itemNames.Length]
+			Local icon:TUILabel = New TUILabel
+			icon.SetIconGlyph(font,glyph,position)
+			itemIcons[itemNames.Length-1] = icon
+		End If
 		If selectedIndex < 0 Then selectedIndex = 0
 		_RequestLayout()
 		Return itemNames.Length - 1
@@ -5421,6 +5515,15 @@ Type TUISegmentedControl Extends TUIWidget Final
 	End Method
 
 	Rem
+	bbdoc: Silently clears the active segment, for example after a manual change to a preset.
+	End Rem
+	Method ClearSelection()
+		If selectedIndex < 0 Then Return
+		selectedIndex = -1
+		_Invalidate()
+	End Method
+
+	Rem
 	bbdoc: Registers the user-generated selection-change callback.
 	param: Callback receiving this control, or Null to remove it.
 	End Rem
@@ -5444,10 +5547,17 @@ Type TUISegmentedControl Extends TUIWidget Final
 		Local widest:Int
 		If style.font Then
 			lineHeight = style.font.LineHeight() * style.fontScale
-			For Local text:String = EachIn itemNames
-				widest = Max(widest, style.font.TextWidth(text, style.fontScale))
-			Next
 		End If
+		Local textHeight:Int = lineHeight
+		For Local index:Int = 0 Until itemNames.Length
+			Local w:Int, h:Int = textHeight
+			If style.font Then w = style.font.TextWidth(itemNames[index],style.fontScale)
+			If itemIcons And index < itemIcons.Length And itemIcons[index] Then
+				itemIcons[index]._MeasureIcon(itemNames[index],w,h)
+			End If
+			widest = Max(widest,w)
+			lineHeight = Max(lineHeight,h)
+		Next
 		width = (widest + style.paddingLeft + style.paddingRight) * Max(itemNames.Length, 1)
 		height = lineHeight + style.paddingTop + style.paddingBottom
 		If requestedWidth >= 0 Then width = requestedWidth
@@ -5461,11 +5571,10 @@ Type TUISegmentedControl Extends TUIWidget Final
 		If Context() And Context().Theme() And Enabled() Then active = Context().Theme().controlActive
 		style.FillBackground(graphics, X(), Y(), Width(), Height(), style.cornerRadius)
 		If itemNames.Length = 0 Then Return
-		Local partWidth:Int = Width() / itemNames.Length
-		For Local index:Int = 0 Until itemNames.Length
-			Local partX:Int = X() + index * partWidth
-			Local partRight:Int = X() + (index + 1) * partWidth
-			If index = itemNames.Length - 1 Then partRight = X() + Width()
+		Local count:Int = itemNames.Length
+		For Local index:Int = 0 Until count
+			Local partX:Int = X() + (index*Width()+count-1)/count
+			Local partRight:Int = X() + ((index+1)*Width()+count-1)/count
 			If index = selectedIndex Then
 				active.FillBackground(graphics, partX, Y(), partRight - partX, Height())
 			End If
@@ -5473,7 +5582,11 @@ Type TUISegmentedControl Extends TUIWidget Final
 				graphics.SetColorValue(style.border)
 				graphics.DrawLine(partX, Y(), partX, Y() + Height() - 1)
 			End If
-			If style.font Then
+			If itemIcons And index < itemIcons.Length And itemIcons[index] Then
+				Local captionStyle:TUIStyle = style
+				If index = selectedIndex Then captionStyle = active
+				itemIcons[index]._DrawCaptionAt(graphics,captionStyle,itemNames[index],True,False,partX,Y(),partRight-partX,Height())
+			ElseIf style.font Then
 				Local text:String = itemNames[index]
 				Local textWidth:Int = style.font.TextWidth(text, style.fontScale)
 				Local textHeight:Int = style.font.LineHeight() * style.fontScale

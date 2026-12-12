@@ -412,6 +412,7 @@ Type TEmbedded2DContext Final
 	Field presentWidths:Int[]
 	Field presentHeights:Int[]
 	Field dirtyTracking:Int
+	Field dirtyFullPercent:Int = 60
 	Field dirtyValid:Int
 	Field dirtyX0:Int
 	Field dirtyY0:Int
@@ -792,6 +793,14 @@ Type TEmbedded2DContext Final
 		End If
 		dirtyTracking = enabled <> 0
 		ResetDirty()
+	End Method
+
+	Rem
+	bbdoc: Sets the percentage of frame area at which dirty regions become one full-frame submission.
+	about: Clamped to 1..100, default 60. Applies to future damage. The region capacity still bounds storage.
+	End Rem
+	Method SetDirtyFullThreshold(percent:Int)
+		dirtyFullPercent = Max(1,Min(100,percent))
 	End Method
 
 	Rem
@@ -2019,7 +2028,7 @@ Type TEmbedded2DContext Final
 				Long(dirtyRegionY1[index] - dirtyRegionY0[index])
 		Next
 		Local frameArea:Long = Long(target.Width()) * Long(target.Height())
-		If dirtyArea * 100 >= frameArea * 60 Then SetDirtyFull()
+		If dirtyArea * 100 >= frameArea * dirtyFullPercent Then SetDirtyFull()
 	End Method
 
 	Method RemoveDirtyRegion(index:Int)

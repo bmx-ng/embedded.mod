@@ -743,6 +743,52 @@ Function CheckAdaptiveWorkspace(format:Int, rotation:Int)
 	If memory[1] <> 99 Or memory[bytes+2] <> 77 Then RuntimeError "Adaptive workspace overrun"
 End Function
 
+Type TNavigationDisplay Extends TAssembledDisplay
+	Method Width:Int() Override
+		Return 157
+	End Method
+	Method Height:Int() Override
+		Return 143
+	End Method
+End Type
+
+Function BuildNavigation:TUITabView(ui:TUIContext)
+	Local font:TBitmapFont = TIconsFontAwesome6.Font()
+	Local tabs:TUITabView = ui.Root().TabView()
+	tabs.SetGrow()
+	tabs.SetTabsAtBottom(True,52)
+	Local page:TUITabPage = tabs.Page("Home",font,TIconsFontAwesome6.ICON_HOUSE)
+	Local tile:TUIButton = page.Button("Wi-Fi")
+	tile.SetIconGlyph(font,TIconsFontAwesome6.ICON_WIFI,UIIconAbove,3,$ffd030,2)
+	Local settings:TUITabPage = tabs.Page("Settings",font,TIconsFontAwesome6.ICON_GEAR,UIIconBelow)
+	Local choices:TUISegmentedControl = settings.SegmentedControl()
+	choices.AddItem("Off")
+	choices.AddItem("On",font,TIconsFontAwesome6.ICON_BELL,UIIconBelow)
+	choices.AddItem("Auto")
+	choices.SetSelectedIndex(1)
+	Return tabs
+End Function
+
+Function CheckNavigationReplay(adaptive:Int, fmt:Int)
+	Local d:TNavigationDisplay = New TNavigationDisplay
+	d.output = TDisplayBuffer.Create(d.Width(),d.Height(),fmt)
+	Local theme:TUITheme = TUITheme.Dark(Spleen5x8Font())
+	Local ref:TUIContext = TUIContext.CreateDisplayOnlyWithBuffer(TDisplayBuffer.Create(d.Width(),d.Height(),fmt),Null,theme)
+	Local partial:TUIContext = TPartialUIContext.CreatePartial(d,7,theme,1,adaptive)
+	Local a:TUITabView = BuildNavigation(ref), b:TUITabView = BuildNavigation(partial)
+	For Local phase:Int = 0 To 3
+		For Local tabs:TUITabView = EachIn [a,b]
+			If phase = 2 Then tabs.SetTabsAtBottom(False)
+			If phase = 1 Then tabs.SetSelectedIndex(1)
+			If phase = 3 Then tabs.SetSelectedIndex(0)
+		Next
+		ref.InvalidateAll()
+		ref.Render()
+		If partial.Present() <= 0 Then RuntimeError "Navigation tile replay"
+		Compare(d.output,ref.frame)
+	Next
+End Function
+
 Function CheckIconReplay(adaptive:Int,fmt:Int)
 	Local d:TAssembledDisplay = New TAssembledDisplay
 	d.output = TDisplayBuffer.Create(39,27,fmt)
@@ -1110,6 +1156,8 @@ For Local angle10:Int = EachIn [0, 370, 900, -1230]
 	CheckRotatedSliderDamage(angle10)
 Next
 For Local mode:Int = 0 To 1
+	CheckNavigationReplay(mode,DisplayPixelFormatRGB565)
+	CheckNavigationReplay(mode,DisplayPixelFormatMono1)
 	CheckIconReplay(mode,DisplayPixelFormatRGB565)
 	CheckIconReplay(mode,DisplayPixelFormatMono1)
 Next

@@ -1830,3 +1830,32 @@ driver with a recording SPI transport. Both generated 42 physical rows and
 rows with changed pixels for the reading and 41 for the alarm. The bottom
 divider was already lit. These counts distinguish damage-based submission
 from the smaller payload a row-difference transport could send.
+
+### Korvo home navigation
+
+Set `RunBenchmark` in [home_korvo.bmx](../../examples/home_korvo.bmx) to True.
+Build from embedded.mod with the same ESP-IDF performance configuration
+described in the Korvo dashboard section above.
+
+```sh
+../../bin/bmk-esp32ulp makeapp -r -board esp32_s31_korvo_1 \
+    -heap-region psram -heap 512k -o /tmp/home-korvo.bin examples/home_korvo.bmx
+```
+
+The example injects taps on the Lights tile, Home tab and Night segment
+before measuring six cycles through the four pages and then 24 brightness
+steps from 80% to 8%. The second workload changes only the progress bar.
+The runs use the two RGB565 scanout buffers on the 800 × 480 S31 Korvo-1.
+Serial output is outside the measured loops. Means at `-O2` with the
+example's 90% full-frame threshold were as follows.
+
+| Update | Submitted pixels | Change and render | Total including presentation |
+| --- | ---: | ---: | ---: |
+| Tab selection | 258,408 | 107.09 ms | 141.38 ms |
+| Brightness bar | 424 | 2.14 ms | 27.67 ms |
+
+Pixel counts come from Graphics2D dirty regions before presentation. They
+exclude internal driver copies. Total time includes collecting the region
+counts. The navigation result averages three detail pages and the more
+complex home page. It measures programmatic page switches, excluding touch
+latency. The test returns to the interactive dashboard after both runs.

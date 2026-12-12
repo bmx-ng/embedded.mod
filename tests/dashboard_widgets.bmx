@@ -89,6 +89,23 @@ For Local y:Int = 0 Until 24
 	Next
 Next
 Check(inkCount > 0,"Empty icon")
+label.SetSize(31,13)
+label.SetIcon(icon,UIIconAbove,2,$ff0000)
+ui.Render()
+Check(frame.Pixel(label.X()+label.Width()/2,label.Y()+1) = $ff0000,"Image above text")
+label.SetIcon(icon,UIIconBelow,2,$ff0000)
+ui.Render()
+Check(frame.Pixel(label.X()+label.Width()/2,label.Y()+11) = $ff0000,"Image below text")
+label.SetSize(UILayoutAuto,UILayoutAuto)
+label.SetIconGlyph(icons,TIconsFontAwesome6.ICON_GEAR,UIIconAbove,2,$ff0000,2)
+Local iw:Int, ih:Int
+label.PreferredSize(128,96,iw,ih)
+Check(iw = 48 And ih = 58,"Scaled icon size")
+label.SetText("")
+label.PreferredSize(128,96,iw,ih)
+Check(iw = 48 And ih = 48,"Icon only gap")
+label.SetText("A")
+label.SetSize(32,24)
 label.SetIcon(Null)
 Check(label._IconSpace("A") = 0,"Clear glyph")
 
@@ -153,4 +170,15 @@ ui.Render()
 For Local i:Int = 0 Until frame.Size()
 	Check(frame.Pixels()[i] = before.Pixels()[i],"Shadow dismissal damage")
 Next
+Local damage:TEmbedded2DContext = TEmbedded2DContext.Create(TDisplayBuffer.Create(100,100,DisplayPixelFormatRGB565))
+damage.SetDirtyTracking()
+damage.InvalidateRect(0,0,100,60)
+Local dx:Int,dy:Int,dw:Int,dh:Int
+Check(damage.DirtyRect(dx,dy,dw,dh) And dh = 100,"Default damage promotion")
+damage.SetDirtyFullThreshold(90)
+damage.ResetDirty()
+damage.InvalidateRect(0,0,100,60)
+Check(damage.DirtyRect(dx,dy,dw,dh) And dh = 60,"Custom damage promotion")
+damage.InvalidateRect(0,60,100,30)
+Check(damage.DirtyRect(dx,dy,dw,dh) And dh = 100,"Custom damage limit")
 Print "Dashboard widget tests: PASS"

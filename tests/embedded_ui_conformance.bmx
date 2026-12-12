@@ -12,6 +12,7 @@ Import Embedded.Drivers.Display.Fonts.Spleen.Size5x8
 Import Embedded.Drivers.Touch
 Import Embedded.UI
 Import Embedded.UI.Interactive
+Import Embedded.UI.Icons
 
 Type TFakeTouch Extends TTouchDevice
 	Field count:Int
@@ -322,6 +323,21 @@ Function RunTabTests(touch:TFakeTouch)
 	Check(selectionChangeCount = navigationSelectionStart + 1 And ..
 		selectionEventSource = tabs And selectionEventIndex = 1, ..
 		"tab selection did not emit its semantic event")
+	tabs.SetHeight(160)
+	tabs.SetTabsAtBottom(True,68)
+	Check(tabs.TabButtonAt(0).SetIconGlyph(TIconsFontAwesome6.Font(),TIconsFontAwesome6.ICON_HOUSE,UIIconAbove),"Tab glyph")
+	navigationUI.Present()
+	Local home:TUITabButton = tabs.TabButtonAt(0)
+	Check(home.Y()+home.Height() = tabs.Y()+tabs.Height() And home.Height() = 68,"Bottom tab height")
+	Check(networkPage.Y() = tabs.Y() And networkPage.Y()+networkPage.Height() < home.Y(),"Tab overlaps page")
+	touch.x = home.X()+home.Width()/2
+	touch.y = home.Y()+home.Height()-2
+	touch.count = 1
+	PollSystem()
+	touch.count = 0
+	PollSystem()
+	PollSystem()
+	Check(tabs.SelectedIndex() = 0 And generalPage.Visible() And selectionChangeCount = navigationSelectionStart+2,"Bottom tab tap")
 	navigationUI.Close()
 End Function
 
