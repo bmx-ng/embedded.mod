@@ -480,8 +480,8 @@ it deterministically falls back to a full-screen update. A successful
 
 On drivers with partial presentation, dirty regions reduce transferred
 pixels. Repaint each old pixel that must disappear as well as the new content.
-The JD79660 and SSD1681 e-paper drivers combine dirty regions into one full
-refresh that can block for tens of seconds. Batch drawing changes before
+The JD79660, SSD1681 and SSD1683 e-paper drivers combine dirty regions into
+one full refresh that can block for tens of seconds. Batch drawing changes before
 presenting to those panels.
 
 ### Discard presentation
