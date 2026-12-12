@@ -788,6 +788,13 @@ Build with
 After the refresh, check the TOP label, black swatch on the left,
 white swatch on the right, two borders, fine stripes and clipped edge marks.
 
+The WeAct Studio 4.2-inch 400x300 black and white module passed this
+diagnostic on the ESP32-P4-NANO with the P1 wiring above at 2 MHz SPI.
+At orientation zero, the text was upright and TOP matched the factory
+image's top edge. Both swatches, borders, stripes and edge marks appeared
+as expected. The full presentation, including setup and entry into deep
+sleep, took 4,951 ms.
+
 ### AXS15231B QSPI colour LCDs
 
 `TAXS15231BConfig.JC3248W535C()` describes the Guition JC3248W535C
