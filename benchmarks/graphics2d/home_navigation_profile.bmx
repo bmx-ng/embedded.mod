@@ -1,9 +1,24 @@
 ' Copyright (c) 2026 Bruce A Henderson and contributors. SPDX-License-Identifier: Zlib
+Type TNavigationProfile Extends TUICachedContext
+	Field copyUs:UInt
+	Method _PreserveOthers(skip:Int,count:Int) Override
+		Local t:ULong = MonotonicMicroseconds()
+		Super._PreserveOthers(skip,count)
+		copyUs = MonotonicMicroseconds()-t
+	End Method
+End Type
+
+Function ProfileContext:TUICachedContext(panel:TESP32RGBDisplay,theme:TUITheme)
+	Local ui:TNavigationProfile = New TNavigationProfile
+	ui.Initialize(TEmbedded2DContext.Create(panel.CreateBuffer(),panel),panel,theme)
+	Return ui
+End Function
+
 ' Warm one cycle, then measure whole VSYNC intervals without printing or hashing.
-Function ProfileNavigation(ui:THomeUI, deferred:Int, cached:Int, count:Int)
-	ui.deferPage = deferred
-	ui.cacheHome = cached
-	ui.hits = 0
+Function ProfileNavigation(ui:TNavigationProfile, cache:TUIRegionCache, deferred:Int, cached:Int, count:Int)
+	If Not ui.SetDeferredPreservation(deferred,100000) Then RuntimeError "Cannot defer preservation"
+	cache.SetEnabled(cached)
+	Local firstHits:Int
 	Local sums:Int[28], last:UInt, started:ULong
 	Local totals:Int, missed:Int, worst:Int
 	For Local i:Int = -3 To count
@@ -14,6 +29,7 @@ Function ProfileNavigation(ui:THomeUI, deferred:Int, cached:Int, count:Int)
 		Local rendered:ULong = MonotonicMicroseconds()
 		If ui.Present() <= 0 Then RuntimeError "Present failed"
 		Local copied:Int = ui.copyUs
+		If Not deferred Then copied = PreserveUs()
 		Local done:ULong = MonotonicMicroseconds()
 		Local now:UInt = RefreshCount()
 		If i > 0 Then
@@ -31,12 +47,12 @@ Function ProfileNavigation(ui:THomeUI, deferred:Int, cached:Int, count:Int)
 			sums[idx+6] = Max(sums[idx+6],n)
 		Else
 			started = done
-			ui.hits = 0
+			firstHits = cache.HitCount()
 		End If
 		last = now
 	Next
 	Local elapsed:ULong = MonotonicMicroseconds()-started
-	Print "SYNC,deferred="+deferred+",cached="+cached+",bytes="+ui.used+",hits="+ui.hits+ ..
+	Print "SYNC,deferred="+deferred+",cached="+cached+",bytes="+cache.BytesUsed()+",hits="+(cache.HitCount()-firstHits)+ ..
 		",n="+count+",elapsed="+elapsed+",refreshes="+totals+",missed="+missed+",worst="+worst
 	For Local p:Int = 0 Until 4
 		Local k:Int = p*7, reps:Int = count/4
@@ -47,7 +63,7 @@ Function ProfileNavigation(ui:THomeUI, deferred:Int, cached:Int, count:Int)
 	If ui.Present() <= 0 Then RuntimeError "Resync failed"
 End Function
 
-Function CheckChangedFrame(ui:THomeUI)
+Function CheckChangedFrame(ui:TUICachedContext)
 	If Not ui.Render() Then RuntimeError "Expected changed state"
 	Local saved:UInt = FrameHash(ui.Frame().Pixels(),ui.Frame().Size())
 	If ui.Present() <= 0 Then RuntimeError "Changed page swap"
@@ -57,7 +73,7 @@ Function CheckChangedFrame(ui:THomeUI)
 	If ui.Present() <= 0 Then RuntimeError "Full page swap"
 End Function
 
-Function VerifyChanges(ui:THomeUI)
+Function VerifyChanges(ui:TUICachedContext)
 	tabs.SetSelectedIndex(1)
 	If ui.Present() <= 0 Then RuntimeError "Switch failed"
 	brightness.SetValue(37)

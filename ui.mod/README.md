@@ -882,3 +882,18 @@ three values and animate the brightness bar. The example selects a 90%
 threshold for promoting dirty regions to a full-frame submission with
 `ui.Graphics().SetDirtyFullThreshold(90)`. The default is 60%. This affects
 presentation after UI rendering. The fixed region capacity still applies.
+
+## Bounded rendering caches and deferred preservation
+
+[Embedded.UI.Cache](cache.mod/README.md) is an optional full-buffer context.
+Use `TUICachedContext.CreateCached(display,theme)` in place of
+`TUIContext.Create(display,theme)` to access these independent options.
+
+- `ui.CacheRegion(widget,bytes,revision)` stores a compressed RGB565 snapshot
+  within an explicit byte budget. The revision callback identifies the final
+  visual state. See [the Home demo](../examples/home_korvo.bmx) for a page key.
+- `ui.SetDeferredPreservation(True,minimumPixels)` delays a large copy on
+  compatible double-buffer displays. If the next draw replaces those pixels
+  the copy is skipped. A False return leaves normal presentation enabled.
+
+Existing UI imports and partial renderers do not include the cache module.

@@ -1063,6 +1063,18 @@ Type TDisplay Abstract
 	End Method
 
 	Rem
+	bbdoc: Can an exclusive owner defer preservation of this double-buffered raster?
+	about: Only opt in when successful PresentDiscard retargets this exact buffer
+	to the old scanout with identical geometry, pitch and format. The submitted
+	pixels must stay readable and immutable until the next presentation or close.
+	A failed discard must not release or retarget the buffer. Generic buffer swap
+	and discard support alone do not guarantee these lifetimes.
+	End Rem
+	Method CanDeferPreservation:Int(buffer:TDisplayBuffer)
+		Return False
+	End Method
+
+	Rem
 	bbdoc: Presents a complete raster without requiring its contents to remain available for the next frame.
 	param: A pointer to the first byte of the complete raster.
 	param: The number of bytes between adjacent raster rows.

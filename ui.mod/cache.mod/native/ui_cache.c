@@ -4,7 +4,7 @@
 
 /* Each run covers exactly one row or part of one. Use memcpy for unaligned
  * colours; the cache is a byte array owned by the application. */
-int home_pack(uint8_t *cache, int capacity, const uint8_t *src, int pitch, int w, int h) {
+int bmx_ui_cache_pack(uint8_t *cache, int capacity, const uint8_t *src, int pitch, int w, int h) {
     int used = 0;
     if (!cache || !src || w <= 0 || w > 65535 || h <= 0 || pitch < 2*w) return 0;
     for (int y = 0; y < h; ++y, src += pitch) {
@@ -28,7 +28,7 @@ int home_pack(uint8_t *cache, int capacity, const uint8_t *src, int pitch, int w
     return used;
 }
 
-int home_unpack(const uint8_t *cache, int bytes, uint8_t *dst, int pitch, int w, int h) {
+int bmx_ui_cache_unpack(const uint8_t *cache, int bytes, uint8_t *dst, int pitch, int w, int h) {
     if (!cache || !dst || w <= 0 || w > 65535 || h <= 0 || pitch < 2*w) return 0;
     for (int y = 0; y < h; ++y, dst += pitch) {
         uint8_t *p = dst;
@@ -48,6 +48,19 @@ int home_unpack(const uint8_t *cache, int bytes, uint8_t *dst, int pitch, int w,
                 p += 2;
                 --length;
             }
+            /* Write eight pixel pairs per branch on long solid spans. */
+            while (length >= 16) {
+                memcpy(p, &pair, 4);
+                memcpy(p+4, &pair, 4);
+                memcpy(p+8, &pair, 4);
+                memcpy(p+12, &pair, 4);
+                memcpy(p+16, &pair, 4);
+                memcpy(p+20, &pair, 4);
+                memcpy(p+24, &pair, 4);
+                memcpy(p+28, &pair, 4);
+                p += 32;
+                length -= 16;
+            }
             while (length >= 2) {
                 memcpy(p,&pair,4);
                 p += 4;
@@ -60,4 +73,11 @@ int home_unpack(const uint8_t *cache, int bytes, uint8_t *dst, int pitch, int w,
         }
     }
     return bytes == 0;
+}
+
+void bmx_ui_cache_copy(uint8_t *dst, const uint8_t *src, int pitch,
+                       int x, int y, int width, int height) {
+    size_t offset = (size_t)y * pitch + (size_t)x * 2;
+    for (int row = 0; row < height; ++row, offset += pitch)
+        memcpy(dst + offset, src + offset, (size_t)width * 2);
 }

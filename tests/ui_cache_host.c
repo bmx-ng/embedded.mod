@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include "../examples/home_cache.c"
+#include "../ui.mod/cache.mod/native/ui_cache.c"
 
 int main(void) {
     enum { width = 37, rows = 5, pitch = 84 };
@@ -16,17 +16,17 @@ int main(void) {
                 memcpy(src+y*pitch+2+2*x, &pixel, 2);
             }
         }
-        int n = home_pack(cache+1, sizeof cache-1, src+2, pitch, width, rows);
+        int n = bmx_ui_cache_pack(cache+1, sizeof cache-1, src+2, pitch, width, rows);
         assert(n == 4*rows*((width+span-1)/span));
-        assert(!home_pack(cache+1, n-1, src+2, pitch, width, rows));
+        assert(!bmx_ui_cache_pack(cache+1, n-1, src+2, pitch, width, rows));
         memset(dst, 0xa5, sizeof dst);
-        assert(home_unpack(cache+1, n, dst+2, pitch, width, rows));
+        assert(bmx_ui_cache_unpack(cache+1, n, dst+2, pitch, width, rows));
         assert(!memcmp(src,dst,sizeof dst));
-        assert(!home_unpack(cache+1, n-1, dst+2, pitch, width, rows));
+        assert(!bmx_ui_cache_unpack(cache+1, n-1, dst+2, pitch, width, rows));
         memset(cache+1, 0, 2);
-        assert(!home_unpack(cache+1, n, dst+2, pitch, width, rows));
+        assert(!bmx_ui_cache_unpack(cache+1, n, dst+2, pitch, width, rows));
         memset(cache+1, 0xff, 2);
-        assert(!home_unpack(cache+1, n, dst+2, pitch, width, rows));
+        assert(!bmx_ui_cache_unpack(cache+1, n, dst+2, pitch, width, rows));
     }
-    puts("Home RGB565 cache: PASS");
+    puts("UI RGB565 cache: PASS");
 }

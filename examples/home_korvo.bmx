@@ -12,16 +12,13 @@ Import ESP32.Drivers.Displays.RGB
 Import ESP32.Drivers.Touch.GT1151
 Import "../benchmarks/graphics2d/korvo_scanout_strip.c"
 
-Import "home_cache.c"
+Import Embedded.UI.Cache
 Import "../benchmarks/graphics2d/korvo_vsync_count.c"
 Import "../benchmarks/graphics2d/korvo_frame_wait.c"
 Extern "C"
-	Function PackPage:Int(cache:Byte Ptr, capacity:Int, src:Byte Ptr, pitch:Int,w:Int,h:Int) = "home_pack"
-	Function UnpackPage:Int(cache:Byte Ptr, bytes:Int, dst:Byte Ptr, pitch:Int,w:Int,h:Int) = "home_unpack"
 	Function RefreshCount:UInt() = "korvo_vsync_count"
 	Function FrameWaitUs:UInt() = "korvo_frame_wait_us"
 	Function PreserveUs:UInt() = "korvo_preserve_us"
-	Function CopyStrip(dst:Byte Ptr, dstStride:Int, src:Byte Ptr, srcStride:Int, rowBytes:Int, rows:Int) = "korvo_copy_strip"
 	Function FrameHash:UInt(src:Byte Ptr, bytes:Int) = "korvo_frame_hash"
 End Extern
 
@@ -38,6 +35,13 @@ Global level:TUIProgressBar
 Global mode:TUISegmentedControl
 Global lightText:TUILabel, soundText:TUILabel
 Global target:Int = 80
+
+Function HomeRevision:Long()
+	' Include every changing value painted inside the page. Skip transient input.
+	If lights.Pressed() Or heating.Pressed() Or audio.Pressed() Or mode.Pressed() Then Return -1
+	Return target | (level.Value() Shl 7) | (volume.Value() Shl 14) | ..
+		(degrees.Value() Shl 21) | ((mode.SelectedIndex()+1) Shl 26)
+End Function
 
 Function OpenRoom(button:TUIButton)
 	If button = lights Then tabs.SetSelectedIndex(1)
@@ -195,7 +199,6 @@ Function VerifyPages(ui:TUIContext, count:Int)
 	Print "HOME,verified="+count
 End Function
 
-Include "home_navigation.bmx"
 Include "../benchmarks/graphics2d/home_navigation_profile.bmx"
 
 Function Tap(ui:TUIContext, input:TUITouchInput, touch:TTouchDevice, widget:TUIWidget)
@@ -224,19 +227,22 @@ theme.controlActive.background = $116d69
 theme.controlActive.cornerRadius = 14
 theme.controlActive.borderWidth = 0
 theme.progressFill.background = $53e2c3
-If panel.FramebufferCount() <> 2 Then RuntimeError "Home requires two scanout buffers"
-Local ui:THomeUI = New THomeUI
-ui.panel = panel
-Local back:TDisplayBuffer = panel.CreateBuffer()
-If Not back Or back.Format() <> DisplayPixelFormatRGB565 Then RuntimeError "RGB565 scanout required"
-ui.Initialize(TEmbedded2DContext.Create(back,panel),panel,theme)
+Local ui:TUICachedContext
+If RunBenchmark Then
+	ui = ProfileContext(panel,theme)
+Else
+	ui = TUICachedContext.CreateCached(panel,theme)
+End If
+If Not ui Then RuntimeError "UI context"
 Local input:TUITouchInput = TUITouchInput.Attach(ui,touch)
 If Not input Then RuntimeError "Touch binding"
 ui.Graphics().SetDirtyFullThreshold(90)
 BuildHome(ui)
+Local homeCache:TUIRegionCache = ui.CacheRegion(tabs.PageAt(0),HomeCacheBytes,HomeRevision)
+ui.SetDeferredPreservation(True,100000)
 If ui.Present() <= 0 Then RuntimeError "Initial presentation"
-ui.RememberHome()
 If RunBenchmark Then
+	If Not homeCache Then RuntimeError "Benchmark needs an RGB565 cache budget"
 	Tap(ui,input,touch,lights)
 	If tabs.SelectedIndex() <> 1 Then RuntimeError "Lights tile"
 	Tap(ui,input,touch,tabs.TabButtonAt(0))
@@ -248,15 +254,15 @@ If RunBenchmark Then
 	ui.ClearFocus()
 	ui.Present()
 	' Keep the original 24-update benchmark on the standard presentation path.
-	ui.deferPage = False
-	ui.cacheHome = False
+	ui.SetDeferredPreservation(False)
+	homeCache.SetEnabled(False)
 	Measure(ui,True)
 	Measure(ui,False)
 	level.SetValue(target)
 	ui.Present()
-	ProfileNavigation(ui,False,False,24)
-	ProfileNavigation(ui,True,False,24)
-	ProfileNavigation(ui,True,True,NavigationSamples)
+	ProfileNavigation(TNavigationProfile(ui),homeCache,False,False,24)
+	ProfileNavigation(TNavigationProfile(ui),homeCache,True,False,24)
+	ProfileNavigation(TNavigationProfile(ui),homeCache,True,True,NavigationSamples)
 	VerifyPages(ui,NavigationSamples)
 	VerifyChanges(ui)
 End If

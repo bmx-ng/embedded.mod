@@ -1924,9 +1924,9 @@ maximum render and maximum refresh interval. Times use microseconds.
 Total cadence includes the loop and counter overhead. No serial output or
 hashing occurs in the timed loop.
 
-The [demo context](../../examples/home_navigation.bmx) exclusively owns the
+The original demo context (now [Embedded.UI.Cache](../../ui.mod/cache.mod/README.md)) exclusively owns the
 Korvo's two RGB565 buffers. The regular path still synchronizes both after
-every swap. The deferred path only applies when one submitted rectangle
+every swap. The original deferred path only applies when one submitted rectangle
 exactly matches the page body and there is other damage. It swaps at frame
 completion, immediately copies the other regions and remembers the scanout
 pointer. Before the next draw, it either replaces the entire stale rectangle
@@ -1971,3 +1971,27 @@ The separate verification pass now checks `NavigationSamples` switches
 The changed-state test adjusts brightness, returns Home, changes the bar
 after a swap and restores Day. It checks those frames against forced full
 renders, exercising both cache invalidation and the deferred repair path.
+
+#### Shared cache and deferred preservation
+
+The Korvo example now uses [Embedded.UI.Cache](../../ui.mod/cache.mod/README.md)
+with one 24 KiB registration and a 100,000-pixel deferral threshold. The
+context defers the largest qualifying submitted rectangle independently
+of tab layout or cache registration. It checks eligibility once per render.
+The ESP32 RGB driver confirms ownership of the two-buffer raster. No other
+driver needs to opt in for ordinary cached rendering.
+
+| Shared context at -O2 | Render (ms) | Wait (ms) | Copy (ms) | Cadence (ms) | Missed / switches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Neither option | 22.23 | 20.90 | 11.73 | 56.51 | 24 / 24 |
+| Deferred only | 22.28 | 9.49 | 1.56 | 35.32 | 6 / 24 |
+| Deferred and cached | 19.21 | 5.50 | 1.57 | 28.25 | 0 / 240 |
+
+The continuous loop took 6,780,614 microseconds over 240 VSYNC intervals.
+All 60 Home returns hit the 21,092-byte snapshot. The longest Home render
+was 21.52 ms. The independent replay printed `HOME,verified=240` and
+`HOME,changes=PASS`. Lights, Heating, Audio and Home retained the original
+hashes 3486032602, 1583901419, 4139559533 and 4062444581 respectively.
+The steady cadence applies to this warmed workload. Changing the key,
+rebuilding a snapshot or restoring a deferred page for a smaller update
+can take longer.
