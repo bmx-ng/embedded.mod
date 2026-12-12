@@ -12,12 +12,23 @@ Import ESP32.Drivers.Displays.RGB
 Import ESP32.Drivers.Touch.GT1151
 Import "../benchmarks/graphics2d/korvo_scanout_strip.c"
 
+Import "home_cache.c"
+Import "../benchmarks/graphics2d/korvo_vsync_count.c"
+Import "../benchmarks/graphics2d/korvo_frame_wait.c"
 Extern "C"
+	Function PackPage:Int(cache:Byte Ptr, capacity:Int, src:Byte Ptr, pitch:Int,w:Int,h:Int) = "home_pack"
+	Function UnpackPage:Int(cache:Byte Ptr, bytes:Int, dst:Byte Ptr, pitch:Int,w:Int,h:Int) = "home_unpack"
+	Function RefreshCount:UInt() = "korvo_vsync_count"
+	Function FrameWaitUs:UInt() = "korvo_frame_wait_us"
+	Function PreserveUs:UInt() = "korvo_preserve_us"
+	Function CopyStrip(dst:Byte Ptr, dstStride:Int, src:Byte Ptr, srcStride:Int, rowBytes:Int, rows:Int) = "korvo_copy_strip"
 	Function FrameHash:UInt(src:Byte Ptr, bytes:Int) = "korvo_frame_hash"
 End Extern
 
-' Enable for scripted touch checks and two 24-update serial timing runs.
+' Enable for touch checks, timing runs and a separate framebuffer verification pass.
 Const RunBenchmark:Int = False
+Const HomeCacheBytes:Int = 24*1024
+Const NavigationSamples:Int = 240
 
 Global icons:TBitmapFont = TIconsFontAwesome6.Font()
 Global tabs:TUITabView
@@ -163,7 +174,7 @@ End Function
 
 ' Repeat the navigation workload outside the timed loops. Hash before the
 ' VSYNC swap, which retargets Frame() to the other scanout buffer.
-Function VerifyPages(ui:TUIContext)
+Function VerifyPages(ui:TUIContext, count:Int)
 	Local reference:UInt[4]
 	For Local i:Int = 1 To 4
 		Local page:Int = i Mod 4
@@ -174,15 +185,18 @@ Function VerifyPages(ui:TUIContext)
 		If ui.Present() <= 0 Then RuntimeError "Reference presentation"
 		Print "HOME,page="+page+",hash="+reference[page]
 	Next
-	For Local i:Int = 1 To 24
+	For Local i:Int = 1 To count
 		Local page:Int = i Mod 4
 		tabs.SetSelectedIndex(page)
 		If Not ui.Render() Then RuntimeError "Missing page damage"
 		If FrameHash(ui.Frame().Pixels(),ui.Frame().Size()) <> reference[page] Then RuntimeError "Page hash mismatch"
 		If ui.Present() <= 0 Then RuntimeError "Page presentation"
 	Next
-	Print "HOME,verified=24"
+	Print "HOME,verified="+count
 End Function
+
+Include "home_navigation.bmx"
+Include "../benchmarks/graphics2d/home_navigation_profile.bmx"
 
 Function Tap(ui:TUIContext, input:TUITouchInput, touch:TTouchDevice, widget:TUIWidget)
 	Local nx:Int = (widget.X()+widget.Width()/2)*10000/(ui.Frame().Width()-1)
@@ -210,12 +224,18 @@ theme.controlActive.background = $116d69
 theme.controlActive.cornerRadius = 14
 theme.controlActive.borderWidth = 0
 theme.progressFill.background = $53e2c3
-Local ui:TUIContext = TUIContext.Create(panel,theme)
+If panel.FramebufferCount() <> 2 Then RuntimeError "Home requires two scanout buffers"
+Local ui:THomeUI = New THomeUI
+ui.panel = panel
+Local back:TDisplayBuffer = panel.CreateBuffer()
+If Not back Or back.Format() <> DisplayPixelFormatRGB565 Then RuntimeError "RGB565 scanout required"
+ui.Initialize(TEmbedded2DContext.Create(back,panel),panel,theme)
 Local input:TUITouchInput = TUITouchInput.Attach(ui,touch)
 If Not input Then RuntimeError "Touch binding"
 ui.Graphics().SetDirtyFullThreshold(90)
 BuildHome(ui)
-ui.Present()
+If ui.Present() <= 0 Then RuntimeError "Initial presentation"
+ui.RememberHome()
 If RunBenchmark Then
 	Tap(ui,input,touch,lights)
 	If tabs.SelectedIndex() <> 1 Then RuntimeError "Lights tile"
@@ -227,11 +247,18 @@ If RunBenchmark Then
 	SceneChanged(mode)
 	ui.ClearFocus()
 	ui.Present()
+	' Keep the original 24-update benchmark on the standard presentation path.
+	ui.deferPage = False
+	ui.cacheHome = False
 	Measure(ui,True)
 	Measure(ui,False)
 	level.SetValue(target)
 	ui.Present()
-	VerifyPages(ui)
+	ProfileNavigation(ui,False,False,24)
+	ProfileNavigation(ui,True,False,24)
+	ProfileNavigation(ui,True,True,NavigationSamples)
+	VerifyPages(ui,NavigationSamples)
+	VerifyChanges(ui)
 End If
 Print "Home dashboard: PASS"
 If Not touch.StartEvents() Then RuntimeError "Touch polling"

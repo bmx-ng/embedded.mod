@@ -30,6 +30,11 @@ with tempfile.TemporaryDirectory(prefix="rendertest", suffix=".mod", dir=root.pa
         if (source.parent / "native").exists():
             shutil.copytree(source.parent / "native", target.parent / "native")
 
+    cache_test = Path(work) / "home_cache_host"
+    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    root / "tests/home_cache_host.c", "-o", cache_test], check=True)
+    subprocess.run([cache_test], check=True)
+
     packet_test = Path(work) / "sharpmemory_dma_rows"
     subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                     root / "tests/sharpmemory_dma_rows.c", "-o", packet_test], check=True)

@@ -1905,8 +1905,69 @@ viewport once per string for addressable, unrotated views. Partial buffers
 also forward coverage masks into the current raster window. Growing children
 whose cross axis stretches can skip measurement during row and column layout.
 
-With `RunBenchmark` enabled, the example also forces one full redraw per
-page and hashes all 768,000 bytes before each swap. It then checks 24
-incremental switches against those references outside the timing loops.
+The original verification pass forced one full redraw per page and hashed
+all 768,000 bytes before each swap. It then checked 24 incremental switches
+against those references outside the timing loops.
 Both builds reported `HOME,verified=24` and the same four hashes. These
 are framebuffer checks, independent of the physical panel.
+
+#### Continuous page navigation on the Korvo
+
+The same `RunBenchmark` switch runs the [navigation profile](home_navigation_profile.bmx).
+Each mode warms up with one complete cycle, then selects Lights, Heating,
+Audio and Home continuously. The driver hooks time the frame-completion
+semaphore and the preservation copy separately. The VSYNC interrupt counter
+measures cadence independently of both timers. A missed refresh means more
+than one VSYNC between consecutive completions. The `PAGE` columns are page
+index, mean render, mean wait, mean copy, mean total, elapsed refreshes,
+maximum render and maximum refresh interval. Times use microseconds.
+Total cadence includes the loop and counter overhead. No serial output or
+hashing occurs in the timed loop.
+
+The [demo context](../../examples/home_navigation.bmx) exclusively owns the
+Korvo's two RGB565 buffers. The regular path still synchronizes both after
+every swap. The deferred path only applies when one submitted rectangle
+exactly matches the page body and there is other damage. It swaps at frame
+completion, immediately copies the other regions and remembers the scanout
+pointer. Before the next draw, it either replaces the entire stale rectangle
+or copies it from the active frame. This saves a 760 × 300 RGB565 copy during
+consecutive switches. A subsequent small update can still pay that cost.
+Read the rendered pixels before the swap. The released back buffer alone
+isn't a current snapshot until repaired. No driver or general UI semantics
+change.
+
+The second optimization stores only the Home body as RGB565 runs, with a
+24 KiB managed allocation and a 21,092-byte initial payload. The cache key
+covers the demo's three device values, animated level and scene selection.
+It assumes a fixed theme and layout. It bypasses pressed states, content
+focus, overlays and partial paints. A changed key triggers paint and a fresh
+encode. An image exceeding the budget falls back to drawing. Setting
+`HomeCacheBytes` to zero disables storage. Cache misses can take an extra
+refresh. The profile measures steady programmatic switching with unchanged
+values, excluding touch acquisition and warmup.
+
+At `-O2` the final run measured the following means in milliseconds.
+The original 24-update loop in the same firmware took 23.55 ms to render
+and 56.63 ms overall. The continuous profile below starts after warmup.
+
+| Path | Render | Frame wait | Copy | Other submission | Cadence | Missed / switches |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Standard | 23.48 | 19.30 | 11.73 | 1.98 | 56.51 | 24 / 24 |
+| Deferred page copy | 23.50 | 7.95 | 1.65 | 2.20 | 35.32 | 6 / 24 |
+| Deferred plus Home cache | 20.17 | 4.22 | 1.66 | 2.19 | 28.25 | 0 / 240 |
+
+The two selector rectangles average 30,408 pixels instead of 258,408
+pixels for the selectors and body. Without the cache, returning to Home
+took 35.89 ms of rendering and missed one refresh every fourth switch.
+With 60 Home hits the longest Home render was 22.07 ms. The panel counted
+240 refreshes over 6.781 seconds. Its frame-completion wait absorbs the
+time left before the swap, so reducing copy or drawing time does not
+translate linearly to faster presentation. The first probe of the standard
+path measured 22.42 ms waiting and 11.73 ms preserving. Wait times vary
+with the point in the refresh cycle when drawing finishes.
+
+The separate verification pass now checks `NavigationSamples` switches
+(default 240). All 240 matched the four original full-render hashes above.
+The changed-state test adjusts brightness, returns Home, changes the bar
+after a swap and restores Day. It checks those frames against forced full
+renders, exercising both cache invalidation and the deferred repair path.
