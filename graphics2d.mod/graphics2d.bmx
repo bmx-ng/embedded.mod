@@ -240,6 +240,15 @@ Type TGraphicsDisplayBuffer Extends TDisplayBuffer
 		target.FillRect(px0, py0, px1 - px0 + 1, py1 - py0 + 1, color)
 	End Method
 
+	Method DrawRect(x:Int, y:Int, width:Int, height:Int, color:UInt = $ffffff) Override
+		If Not target Or width <= 0 Or height <= 0 Then Return
+		' The inherited raster shortcut cannot address this transformed view.
+		Local x0:Int, y0:Int, x1:Int, y1:Int
+		MapPoint(x, y, x0, y0)
+		MapPoint(x + width - 1, y + height - 1, x1, y1)
+		target.DrawRect(Min(x0, x1), Min(y0, y1), Abs(x1 - x0) + 1, Abs(y1 - y0) + 1, color)
+	End Method
+
 	Method DrawLine(x0:Int, y0:Int, x1:Int, y1:Int, color:UInt = $ffffff) Override
 		If Not target Then Return
 		Local tx0:Int
