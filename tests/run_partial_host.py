@@ -10,6 +10,7 @@ modules = ("drivers.mod/display.mod/display", "drivers.mod/display.mod/font.mod/
            "graphics2d.mod/partial.mod/partial", "ui.mod/partial.mod/partial", "ui.mod/rotation.mod/rotation",
            "drivers.mod/touch.mod/touch", "ui.mod/controls.mod/controls", "ui.mod/interactive.mod/interactive",
            "drivers.mod/display.mod/fonts.mod/spleen.mod/size5x8.mod/size5x8",
+           "ui.mod/dashboard.mod/dashboard", "ui.mod/entry.mod/entry",
            "graphics2d.mod/sprite.mod/sprite", "graphics2d.mod/commands.mod/commands")
 # A temporary namespace enables just the portable modules on desktop. The actual
 # BRL runtime and standard I/O must retain their normal desktop build conditions.
@@ -29,15 +30,20 @@ with tempfile.TemporaryDirectory(prefix="rendertest", suffix=".mod", dir=root.pa
         if (source.parent / "native").exists():
             shutil.copytree(source.parent / "native", target.parent / "native")
 
+    packet_test = Path(work) / "sharpmemory_dma_rows"
+    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    root / "tests/sharpmemory_dma_rows.c", "-o", packet_test], check=True)
+    subprocess.run([packet_test], check=True)
+
     for source in ("tests/embedded_partial_equivalence.bmx", "tests/embedded_ui_conformance.bmx",
                    "benchmarks/graphics2d/retained_gauge.bmx",
-                   "tests/sharpmemory_wire_host.bmx", "tests/embedded_coverage_font.bmx"):
+                   "tests/touch_spinbox.bmx", "tests/touch_roller.bmx", "tests/stepper_entry.bmx", "tests/dashboard_widgets.bmx", "tests/sharpmemory_wire_host.bmx", "tests/embedded_coverage_font.bmx"):
         fixture = Path(work) / Path(source).name
         code = (root / source).read_text()
         if "' DRIVER_TYPES" in code:
             driver = (root / "drivers.mod/displays.mod/sharpmemory.mod/sharpmemory.bmx").read_text()
             types = driver[driver.index("Type TSharpMemoryConfig"):].removesuffix("?\n")
-            code = code.replace("' DRIVER_TYPES", types)
+            code = code.replace("' DRIVER_TYPES", types.replace("\n?embedded\n", "\n?\n"))
         fixture.write_text(code.replace("Import Embedded.", f"Import {prefix}."))
         executable = fixture.with_suffix("")
         subprocess.run([root.parents[1] / "bin/bmk", "makeapp", "-r", "-o", executable, fixture], check=True)

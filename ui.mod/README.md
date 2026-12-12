@@ -575,3 +575,242 @@ For memory with a particular placement, use
 keep the memory alive while the UI uses it. Both adaptive constructors submit
 one tile synchronously at a time. The default CreatePartial path continues to
 use fixed strips and supports two buffers on queued displays.
+
+### Gradient backgrounds
+
+Set the two endpoints on a rectangular background style. The same properties
+work for rounded backgrounds. Zero is the default gradient axis and selects
+the solid background path.
+
+```blitzmax
+theme.progress.cornerRadius = 12
+theme.progressFill.background = $188cbe
+theme.progressFill.gradientEnd = $80e8af
+theme.progressFill.gradientAxis = GraphicsGradientHorizontal
+```
+
+The progress indicator uses the current filled width as its gradient width.
+A horizontal gradient therefore repaints the previously filled area when
+the value changes. A vertical gradient retains the narrower edge damage.
+Style copies preserve both gradient properties. As with other direct style
+edits, invalidate the affected widget after changing a style on screen.
+
+## Coordinated surface colours and scales
+
+Cards and buttons can share a palette. Create it once and attach it to each
+widget that should use the same surface colours. The palette derives pressed
+and disabled colours and a border from the base. An optional second colour
+and axis give the surface a gradient. Text, artwork, corner radius and border
+width still follow the widget style. Call `SetSurfacePalette(Null)` to restore
+the style colours.
+
+```blitzmax
+Local card:TUICard = ui.Root().Card("Temperature")
+Local palette:TUISurfacePalette = TUISurfacePalette.Create($254e74, $19314d, GraphicsGradientVertical)
+card.SetSurfacePalette(palette)
+card.ProgressBar(-20, 40, 19).SetSize(240, 18)
+card.Scale(-20, 40, 6, 2).SetSize(240, 26)
+Local apply:TUIButton = card.Button("Apply")
+apply.SetSurfacePalette(palette)
+```
+
+The scale uses the label style's font, size and foreground. The example draws
+six major intervals with a minor tick halfway through each one. Pass `True`
+as the fifth argument for a vertical scale, with the first value at the
+bottom. Endpoints may descend. `Configure()` changes the scale and caches its
+integer labels. Each scale supports up to 16 major intervals and eight
+subdivisions per interval. When space is tight, colliding labels are skipped
+while their ticks remain visible. Scales work in display-only contexts. The
+example's button factory requires `Embedded.UI.Controls` or
+`Embedded.UI.Interactive`.
+
+## Dashboard widgets and text entry
+
+`Embedded.UI.Dashboard` adds display-only widgets. Create a widget, then pass
+it to the parent container's `Add()` method. Sizes and capacities are chosen
+at setup. A factory returns Null for unsupported dimensions.
+
+```blitzmax
+Local table:TUITable = TUITable.Create(3, [140,120,140], 42)
+table.SetAlignment(1, TextAlignRight)
+table.SetCell(0, 0, "Outdoor")
+table.SetCell(0, 1, "19.8")
+table.SetCell(0, 2, "Online")
+ui.Root().Add(table)
+table.SetAlarm(0, True)
+```
+
+* **Table.** Column widths and row height are fixed in pixels. A changed cell
+  invalidates its own rectangle. A row alarm invalidates a three-pixel leading
+  strip. Text is clipped inside each cell. The table supports up to 65,536 cells.
+* **Styled text.** `TUISpanLabel.Create(4)` reserves four single-line spans.
+  Use `SetSpan(index, text, font, colour, scale)` to set each one. The largest
+  ascent determines the shared baseline. Explicit widget bounds clip long text.
+* **Chart.** `TUISeriesChart.Create(2, 60, -20, 40)` gives two series sixty
+  samples each and a common Y range. `Append(series, value)` clamps the value
+  to that range and overwrites the oldest sample when the ring fills. The
+  newest sample is at the right edge. Append one sample per series per tick
+  for time-aligned traces. Configure colours with `SetSeriesColor()` and
+  place a vertical `TUILinearScale` beside the plot for labelled ticks.
+* **Shadow and outline.** Add an automatically sized opaque card or panel
+  inside a `TUIDecoratedFrame`. Call
+  `SetDecoration(offsetX, offsetY, shadowColour, outlineWidth, outlineGap, outlineColour)`.
+  The frame reserves room around the panel for the hard shadow and spaced outline.
+  Moving, hiding or dismissing the frame includes those pixels in its damage.
+  The theme's existing `focusInset`, `focusWidth` and `focusColor` style focus rings.
+
+Two styling options are available in the base UI module. Apply straight edge
+accents with `widget.SetBorderEdges(TUIBorderEdges.Create(left, top, right, bottom, colour))`.
+The widths are independent and the edges draw inside the widget. Pass Null
+to clear them. Use `SetIcon(image, trailing, gap, tint)` on a button, list
+item or label, including `header.TitleLabel()`. The image keeps its intrinsic
+size. The default placement is leading with a four-pixel gap and a white tint.
+
+`Embedded.UI.Entry` adds two input widgets. Both use the existing focus and
+pointer hooks. Touch applications also import their usual input adapter.
+
+```blitzmax
+Global nameField:TUITextField = TUITextField.Create(24, "Station")
+Local pad:TUIButtonMatrix = TUIButtonMatrix.Create(["1","2","3","4","OK","Cancel"], 3)
+ui.Root().Add(nameField)
+ui.Root().Add(pad)
+pad.OnKey(TypedKey)
+nameField.BeginEdit()
+
+Function TypedKey(pad:TUIButtonMatrix, index:Int)
+    Select index
+        Case 4
+            nameField.Accept()
+        Case 5
+            nameField.Cancel()
+        Default
+            nameField.Insert(pad.KeyLabel(index))
+    End Select
+End Function
+```
+
+The keypad copies its labels at setup and supports up to 256 equal-sized keys,
+including an incomplete last row. Focus adjustment steps through keys and
+activation invokes the same callback as a pointer release. A text field's
+capacity is measured in UTF-16 code units. It rejects line breaks, controls,
+unpaired surrogates and edits exceeding that capacity. Cursor movement and
+deletion preserve surrogate pairs. Edits can allocate strings, while paint
+reuses the cached text and cursor prefix. Route physical key events to the
+active editor's `HandleKeyEvent(event)`. Use `OnFinish()` to observe accept
+or cancel. This keeps event routing under application control when a keypad
+temporarily takes focus.
+
+### Direct numeric entry for a stepper
+
+Import `Embedded.UI.Entry` to attach one numeric keypad to several steppers.
+For example, a temperature setpoint can use half-degree increments while a
+counter on the same screen accepts whole numbers.
+
+```blitzmax
+Local editor:TUINumericKeypad = TUINumericKeypad.Create()
+Local setpoint:TUIStepper = ui.Root().DecimalStepper(-20, 40, 21.5, 0.5, 1)
+Local counter:TUIStepper = ui.Root().Stepper(0, 2000, 250, 1)
+setpoint.SetEditor(editor)
+counter.SetEditor(editor)
+```
+
+Tap either side to step, or tap the centre to enter an exact value. With focus
+navigation, activate to open the keypad and use adjustment to step. The first
+digit replaces the displayed value. Del edits the current draft, Clear empties
+it, and the sign and decimal keys appear for signed ranges and decimal modes
+respectively. OK checks precision and range, then sends the usual stepper
+change notification once if the value changed. Direct entry accepts any value
+representable in range at the configured precision. For example, 21.2 is valid
+with one decimal place and a 0.5 increment. The next plus tap gives 21.7.
+
+Cancel, Back and an outside tap discard the draft. The editor uses the
+context's single overlay slot and opens when that slot is free. Pass Null to
+`SetEditor()` to return to the ordinary stepper. Touch applications attach
+their usual `TUITouchInput` adapter. The [Korvo fixture](../tests/stepper_entry.bmx)
+runs scripted touch checks, then leaves both controls on screen for live input.
+
+#### Sizing controls for fingers
+
+Choose the size of each independently tappable region from the physical
+panel density. A three-part stepper has three targets. A numeric keypad has
+four rows and four columns. Android recommends a touch target of about 9 mm
+in each direction. A small glyph can occupy the centre of a larger hit area.
+[Android touch target guidance](https://support.google.com/accessibility/android/answer/7101858?hl=en).
+
+For square pixels, multiply the desired millimetres by the panel's pixels
+per inch and divide by 25.4, rounding up. The 4.3-inch 800×480 Korvo is about
+217 pixels per inch, so the demo rounds a 9 mm target up to 80 pixels. It
+centres the form and leaves space between the two steppers. Each stepper is
+400×80 pixels. Use `editor.SetKeyTargetSize(80)` to request the same minimum
+in both dimensions for each keypad key. The keypad also accommodates its
+labels and fits within the available screen. Use the actual panel dimensions
+when choosing this setting for another board.
+[Korvo display specification](https://developer.espressif.com/workshops/introduction-to-esp32-with-vision/overview-devboard/).
+
+### Touch rollers
+
+Import `Embedded.UI.Entry` for a vertical picker with a fixed selection band.
+For example, a timer can put an hours roller beside a wrapping minutes roller.
+Choose the row height from the touch target size of the panel.
+
+```blitzmax
+Local speed:TUIRoller = TUIRoller.Create(["Low","Medium","High"], 80, 3)
+ui.Root().Add(speed)
+speed.SetSelectedIndex(1)
+speed.OnChange(SpeedChanged)
+
+Function SpeedChanged(roller:TUIRoller)
+    Print roller.SelectedText()
+End Function
+```
+
+The factory copies the options at setup. Supply a nonempty list, a positive
+row height, and an odd visible row count from 1 through 31. Pass True as the
+fourth argument to wrap at the ends. The preferred height is row height times
+visible rows. The rows share the assigned height if layout changes it.
+
+Drag to preview options. Lift slowly, pause before lifting, or release a drag
+outside the roller to keep the row under the centre band. A quick flick
+released inside coasts a few rows and decelerates into a centred selection.
+Touch again to interrupt the glide. A tap selects a visible row directly.
+Call `SetMomentumEnabled(False)` for immediate snapping on every release.
+The touch context advances motion during `Present()`. The selection callback
+fires once when the value settles. A roller inside a scroll view owns a drag
+beginning on the roller. Focus adjustment moves by the
+requested number of options. A changed user selection invokes `OnChange()`
+and emits `EVENT_UISELECTIONCHANGED` with the zero-based index. Programmatic
+`SetSelectedIndex()` is silent. Drawing visits only visible rows and their
+clipped neighbours and reuses the stored labels during a drag.
+[Runnable hours and minutes example](../tests/touch_roller.bmx).
+
+### Digit-editing spinbox
+
+Use a spinbox for a value whose individual decimal places matter. Tap a digit
+to highlight it, then tap the left or right button to subtract or add one at
+that place. With focus navigation, activation cycles from finer to coarser
+digits and adjustment changes the value. Adjustments carry and borrow across
+digits and stop at the inclusive range limits.
+
+```blitzmax
+Import Embedded.UI.Entry
+
+' Stored in kHz, displayed in MHz with three decimal places.
+Local frequency:TUISpinBox = TUISpinBox.Create(0, 999999, 145500, 3, 80)
+ui.Root().Add(frequency)
+frequency.SetSelectedDigit(2)  ' 0.100 MHz
+frequency.OnChange(FrequencyChanged)
+
+Function FrequencyChanged(box:TUISpinBox)
+    Print box.Value() + " kHz"
+End Function
+```
+
+The factory takes minimum, maximum, initial value, decimal places (0–9) and
+preferred touch size in pixels. The smallest stored unit is always one.
+The range determines the number of digit cells, including leading zeros.
+Digit index zero is the rightmost digit. The preferred width accommodates
+one touch target per digit plus the two adjustment buttons.
+`SetValue()`, `SetRange()` and `SetSelectedDigit()` are silent. Each user
+adjustment that changes the value calls `OnChange()` and emits
+`EVENT_UIVALUECHANGED` with the new scaled integer.
+[Runnable Korvo tuning control](../tests/touch_spinbox.bmx).

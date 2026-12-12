@@ -979,12 +979,39 @@ This capture used ESP-IDF performance optimisation
 (`CONFIG_COMPILER_OPTIMIZATION_PERF=y`, `-O2`). The fixture uses SPI2 on
 GPIO20/21/22 for clock, data and CS. Rates above the specified 2 MHz maximum
 are experimental. The operator noticed no visual issues during the clock
-sweep on this setup. The panel is write-only. After a six-second labelled
-pass at each speed, the demo runs continuously with changed-row DMA at
-2 MHz and a 30 fps target. The native transport is specific to this fixture.
+sweep on this setup. The panel is write-only. The original clock sweep and its benchmark-only transport are preserved in
+revision `727db54`. The current demo uses the public driver at 2 MHz.
 
 [Demo source](../../tests/hardware/display/sharpmemory_parallax.bmx) ·
 [Board capture](results/esp32_p4_nano_sharp_parallax_2026-12-03.log).
+
+#### Sharp changed-row DMA driver
+
+On ESP32, `TSharpMemoryDisplay.OpenDMA()` owns a dedicated SPI controller.
+A game can allocate one ordinary full-screen Mono1 raster with
+`panel.CreateBuffer()`, draw a frame and call `panel.BeginChangedFrame(frame)`.
+On successful return the game can immediately overwrite that raster. The
+driver compares it with a private shadow and transmits from a separate DMA
+packet. The next submission waits for the previous packet if necessary.
+Use `FinishDMA()` when completion matters, `ServiceVCOM()` when idle and
+`CloseDMA()` before dropping the display. Existing synchronous presentations
+can be mixed with changed-frame submissions. For 400×240 the shadow takes
+12,000 bytes and the reusable packet takes 12,480, in addition to the game raster.
+
+| 2 MHz, 48 frames at -O2 | Total ms | Updates/s | Bytes | Managed loop allocations |
+| --- | ---: | ---: | ---: | ---: |
+| Benchmark-only transport | 1106.27 | 43.39 | 271,536 | 0 |
+| Public driver | 1107.95 | 43.32 | 271,536 | 0 |
+
+The board checked the CRC of every source frame. The final CRC was
+3179616415 in both runs. Startup also exercises a full submission, immediate
+source reuse, disjoint first and last rows, identical frames, and mixing a
+synchronous region update with DMA. After timing, the fixture closes with
+a transfer queued, reopens the controller and runs the animation at 30 fps.
+The host packet test independently decodes row addresses and payloads from
+padded sources. The LCD itself has no readback.
+
+[Public-driver board capture](results/esp32_p4_nano_sharp_driver_dma_2026-12-07.log).
 
 ### Korvo coverage fonts and antialiased geometry at -O2
 
@@ -1723,3 +1750,83 @@ The new run also recorded zero timed array allocations. Seven ticks took one
 refresh each and the other 233 took two. The mean interval including
 preservation was 55.68 ms. The final timed framebuffer hash was 185133522.
 [Allocation counters, per-update cadence and replay hashes](results/esp32_s31_korvo_1_2026-12-11_continuous_dashboard_gauge_digits.log).
+
+### Two-stop gradients on the Korvo progress bar
+
+Build `ui_gradient_korvo.bmx` for esp32_s31_korvo_1 at -O2 with a 512 KiB
+managed PSRAM heap. The 800×480 panel uses two RGB565 scanout buffers and one
+preserving VSYNC swap per update. Fixed 24-row strips and adaptive tiles both
+use 38,400 bytes of internal SRAM. A 561×87 rounded bar cycles through 73, 17,
+100, 4, 52, 91, 31 and 0 percent. The track is solid in every case.
+
+Mean time from the start of the value update through rendering, including
+tile copies but excluding the swap, in ms. This pass invalidates the whole
+bar for every style to keep damage equal. The first column used the same
+solid workload built against master cad20ec with gradient configuration
+removed. Absolute times include code layout differences between binaries.
+
+| Mode | Before, solid | Solid | Horizontal fill | Vertical fill |
+| --- | ---: | ---: | ---: | ---: |
+| Full | 7.22 | 6.36 | 5.92 | 5.79 |
+| Fixed strips | 14.23 | 13.10 | 12.64 | 12.15 |
+| Adaptive tiles | 13.31 | 12.11 | 11.63 | 11.14 |
+
+Mean update times including the preserving swap were 29.85–29.88 ms on equal
+damage. Using the widget's own damage, adaptive render and copy averaged
+8.91 ms solid, 9.20 ms horizontal and 7.91 ms vertical. Horizontal growth or
+shrinkage changes the colour of existing pixels as well as the rounded cap.
+
+Each of the 144 checks (three render paths, three styles, eight values and
+two damage policies) matched the whole-frame hash of an independently
+full-redrawn UI for that state. All solid states also reproduced the pre-change
+hashes. No timed update allocated from the managed arena. After verification,
+the board animates the horizontal fill with adaptive tiles.
+[Solid control](results/esp32_s31_korvo_1_2026-12-12_progress_solid_control.log)
+and [gradient measurements and hashes](results/esp32_s31_korvo_1_2026-12-12_progress_gradients.log).
+
+### Labelled scales and surface states on the Korvo
+
+`ui_scale_korvo.bmx` draws a temperature card with horizontal and vertical
+scales, a progress bar and a button. It scripts a press, disables the button,
+restores it, disables the card, reverses the horizontal scale and restores its
+original range. Mode 0 forces a full redraw for every state. Mode 1 uses
+normal damage on a full framebuffer. Modes 2 and 3 use fixed strips and
+adaptive tiles with the same 38,400-byte SRAM workspace.
+
+On the 800×480 RGB565 Korvo at -O2, all seven full-frame hashes matched the
+reference in all three modes. Both restoration steps returned to 751711934.
+After the initial frame, the paint passes made zero managed arena allocations.
+That check excludes widget configuration and label formatting. The program
+then repeats the sequence on the panel. [Serial results](results/esp32_s31_korvo_1_2026-12-12_scale_palette.log).
+
+### Sensor table and entry widgets on the Korvo
+
+Build `ui_sensor_korvo.bmx` for `esp32_s31_korvo_1` with a 512 KiB PSRAM
+managed heap and the IDF performance (-O2) profile. The fixture draws a
+three-column table, styled heading, decorated two-series plot, keypad and
+single-line editor. Mode 0 forces a full redraw at every step. Modes 1, 2
+and 3 use natural damage on a full buffer, fixed 24-row strips and adaptive
+tiles respectively. Both partial modes use 38,400 bytes of internal SRAM.
+
+| Scripted update | Logical dirty pixels in modes 1–3 | Full framebuffer hash |
+| --- | ---: | ---: |
+| Initial paint | 384,000 | 607856441 |
+| Change reading | 5,040 | 1273055125 |
+| Show alarm edge | 126 | 2751014510 |
+| Clear alarm edge | 126 | 1273055125 |
+| Restore reading | 5,040 | 607856441 |
+| Edit station name | 23,680 | 693661393 |
+| Cancel edit | 23,680 | 607856441 |
+
+Each hash matched the forced redraw. The fixture checks that painting each
+update after setup makes zero managed arena allocations. Damage counts are UI
+rectangles before replay. Each sample performs a full scanout-buffer swap for
+hash verification. [Korvo serial capture](results/esp32_s31_korvo_1_2026-12-12_sensor_table.log).
+
+The portable Sharp wire test submits the same 120×42 reading-cell and 3×42
+alarm-edge changes on a 400×240 Mono1 surface to the synchronous row-region
+driver with a recording SPI transport. Both generated 42 physical rows and
+2,186 packet bytes. Comparing framebuffer bytes before and after showed six
+rows with changed pixels for the reading and 41 for the alarm. The bottom
+divider was already lit. These counts distinguish damage-based submission
+from the smaller payload a row-difference transport could send.

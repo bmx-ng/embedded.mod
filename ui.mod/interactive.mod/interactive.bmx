@@ -204,7 +204,10 @@ Type TUITouchInput Extends TUIInputBinding Final
 		Local oldUI:TUIContext = ui
 		ui = Null
 		device = Null
-		If pressedWidget Then pressedWidget._SetPressed(False)
+		If pressedWidget Then
+			pressedWidget._EndPointer()
+			pressedWidget._SetPressed(False)
+		End If
 		pressedWidget = Null
 		pendingTrackWidget = Null
 		pendingTrack = False
@@ -243,6 +246,7 @@ Type TUITouchInput Extends TUIInputBinding Final
 						touchScroll = ui._ScrollAt(ui.rootWidget, x, y)
 					End If
 				End If
+				If target And target.Enabled() And target._OwnsVerticalDrag() Then touchScroll = Null
 				If Not target And Not touchScroll Then Return
 				pressedContact = event.data
 				Local scrollX:Int = x, scrollY:Int = y
@@ -299,10 +303,10 @@ Type TUITouchInput Extends TUIInputBinding Final
 							Local onTarget:Int = target.Context() = ui Or ui.HitTest(x, y) = target
 							Local inside:Int = target.Context()._MapInputPoint(ui, x, y)
 							target._TrackPointer(x, y)
-							activate = inside And onTarget
+							activate = (inside And onTarget And target.Contains(x, y)) Or target._HasCapturedDrag()
 						End If
 						target._EndPointer()
-						activate = activate And Not touchScrolled And pressedArmed And target.Contains(x, y) And target.Enabled()
+						activate = activate And Not touchScrolled And pressedArmed And target.Visible() And target.Enabled()
 						target._SetPressed(False)
 					End If
 					pressedWidget = Null

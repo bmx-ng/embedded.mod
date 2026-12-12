@@ -1,6 +1,7 @@
 SuperStrict
 Framework BRL.StandardIO
 Import Embedded.Drivers.Display.Fonts.Spleen.Size5x8
+Import Embedded.UI.Entry
 Import Embedded.UI.Controls
 Import Embedded.UI.Rotation
 Import Embedded.UI.Partial
@@ -741,6 +742,62 @@ Function CheckAdaptiveWorkspace(format:Int, rotation:Int)
 	If memory[1] <> 99 Or memory[bytes+2] <> 77 Then RuntimeError "Adaptive workspace overrun"
 End Function
 
+Function CheckSpinBoxReplay(adaptive:Int)
+	Local d:TAssembledDisplay = New TAssembledDisplay
+	d.output = TDisplayBuffer.Create(39,27,DisplayPixelFormatRGB565)
+	Local theme:TUITheme = TUITheme.Dark(Spleen5x8Font())
+	Local ref:TUIContext = TUIContext.CreateDisplayOnlyWithBuffer(TDisplayBuffer.Create(39,27,DisplayPixelFormatRGB565),Null,theme)
+	Local partial:TUIContext = TPartialUIContext.CreatePartial(d,3,theme,1,adaptive)
+	Local a:TUISpinBox = TUISpinBox.Create(-99,99,-1,1,8)
+	Local b:TUISpinBox = TUISpinBox.Create(-99,99,-1,1,8)
+	ref.Root().Add(a)
+	partial.Root().Add(b)
+	For Local phase:Int = 0 To 3
+		For Local box:TUISpinBox = EachIn [a,b]
+			Select phase
+				Case 1
+					box.SetSelectedDigit(1)
+				Case 2
+					box._AdjustFocused(1)
+				Case 3
+					box.SetValue(-99)
+			End Select
+		Next
+		ref.InvalidateAll()
+		ref.Render()
+		If partial.Present() <= 0 Then RuntimeError "Spinbox tile replay"
+		Compare(d.output,ref.frame)
+	Next
+End Function
+
+Function CheckRollerReplay(adaptive:Int)
+	Local d:TAssembledDisplay = New TAssembledDisplay
+	d.output = TDisplayBuffer.Create(39,27,DisplayPixelFormatRGB565)
+	Local theme:TUITheme = TUITheme.Dark(Spleen5x8Font())
+	Local reference:TUIContext = TUIContext.CreateDisplayOnlyWithBuffer(TDisplayBuffer.Create(39,27,DisplayPixelFormatRGB565),Null,theme)
+	Local partial:TUIContext = TPartialUIContext.CreatePartial(d,3,theme,1,adaptive)
+	Local a:TUIRoller = TUIRoller.Create(["A","B","C","D"],9,3,True)
+	Local b:TUIRoller = TUIRoller.Create(["A","B","C","D"],9,3,True)
+	reference.Root().Add(a)
+	partial.Root().Add(b)
+	For Local phase:Int = 0 To 2
+		For Local roller:TUIRoller = EachIn [a,b]
+			Select phase
+				Case 1
+					roller._BeginPointer(10,12)
+					roller._TrackPointer(10,18)
+				Case 2
+					roller._EndPointer()
+					roller._ActivatePointer(10,18)
+			End Select
+		Next
+		reference.InvalidateAll()
+		reference.Render()
+		If partial.Present() <= 0 Then RuntimeError "Roller tile replay"
+		Compare(d.output,reference.frame)
+	Next
+End Function
+
 Function CheckUIWorkspace()
 	Local d:TAssembledDisplay = New TAssembledDisplay
 	d.output = TDisplayBuffer.Create(39,27,DisplayPixelFormatRGB565)
@@ -751,6 +808,103 @@ Function CheckUIWorkspace()
 	ui.InvalidateRect(7,3,5,20)
 	If ui.Present() <= 0 Or d.writes <> 1 Then RuntimeError "Narrow UI damage did not use a taller tile"
 	If TPartialUIContext.CreateWithWorkspace(d,Varptr memory[0],77) Then RuntimeError "UI accepted undersized workspace"
+End Function
+
+Function CheckGradientPixels()
+	Local style:TUIStyle = New TUIStyle
+	style.background = $ff0000
+	style.gradientEnd = $0000ff
+	For Local axis:Int = 1 To 2
+		style.gradientAxis = axis
+		Local copy:TUIStyle = style.Copy()
+		If copy.gradientAxis <> axis Or copy.gradientEnd <> style.gradientEnd Then RuntimeError "Gradient style copy"
+		For Local fmt:Int = EachIn [DisplayPixelFormatRGB888,DisplayPixelFormatRGB565,DisplayPixelFormatRGB565BE,DisplayPixelFormatMono1]
+			Local raster:TDisplayBuffer = TDisplayBuffer.Create(29,31,fmt)
+			Local ref:TDisplayBuffer = TDisplayBuffer.Create(29,31,fmt)
+			Local g:TEmbedded2DContext = TEmbedded2DContext.Create(raster)
+			Local oracle:TEmbedded2DContext = TEmbedded2DContext.Create(ref)
+			For Local angle:Int = -90 To 270 Step 90
+				For Local ctx:TEmbedded2DContext = EachIn [g,oracle]
+					If angle >= 0 Then ctx.BeginView(1,2,25,26,angle)
+					ctx.SetOrigin(2,1)
+					If angle >= 0 Then ctx.SetViewport(5,3,12,14)
+				Next
+				For Local w:Int = 1 To 15
+					Local h:Int = 16-w
+					For Local rad:Int = 0 To Min(w,h)/2+1
+						Local mask:TDisplayBuffer = TDisplayBuffer.Create(w,h,DisplayPixelFormatMono1)
+						Local m:TEmbedded2DContext = TEmbedded2DContext.Create(mask)
+						m.SetColorValue($ffffff)
+						m.FillRoundRect(0,0,w,h,rad)
+						raster.Clear(); ref.Clear()
+						g.SetColorValue($004000)
+						g.FillRoundRectGradient(1,1,w,h,rad,style.background,style.gradientEnd,axis)
+						g.Plot(16,16)
+						oracle.SetColorValue($004000)
+						oracle.Plot(16,16)
+						For Local y:Int = 0 Until h
+							For Local x:Int = 0 Until w
+								If Not mask.Pixel(x,y) Then Continue
+								Local span:Int = w-1, pos:Int = x
+								If axis = GraphicsGradientVertical Then
+									span = h-1; pos = y
+								End If
+								Local red:Int = 255, blue:Int
+								If span Then
+									red = (255*(span-pos)+span/2)/span
+									blue = (255*pos+span/2)/span
+								End If
+								oracle.SetColor(red,0,blue)
+								oracle.Plot(1+x,1+y)
+							Next
+						Next
+						Compare(raster,ref)
+					Next
+				Next
+				If angle >= 0 Then
+					g.EndView(); oracle.EndView()
+				End If
+			Next
+		Next
+	Next
+End Function
+
+Function CheckGradientControlDamage()
+	Local actual:TDisplayBuffer = TDisplayBuffer.Create(180,70,DisplayPixelFormatRGB565)
+	Local reference:TDisplayBuffer = TDisplayBuffer.Create(180,70,DisplayPixelFormatRGB565)
+	Local theme:TUITheme = TUITheme.Dark(Spleen5x8Font())
+	theme.progressFill.gradientAxis = GraphicsGradientHorizontal
+	theme.progressFill.gradientEnd = $f98148
+	theme.controlActive.gradientAxis = GraphicsGradientHorizontal
+	theme.controlActive.gradientEnd = $a8f348
+	Local a:TUIContext = TUIContext.CreateWithBuffer(actual,Null,theme)
+	Local b:TUIContext = TUIContext.CreateWithBuffer(reference,Null,theme)
+	Local sliders:TUISlider[2], bars:TUIProgressBar[2]
+	Local i:Int
+	For Local ui:TUIContext = EachIn [a,b]
+		sliders[i] = ui.Root().Slider(0,100,0)
+		sliders[i].SetSize(153,23)
+		sliders[i].Style().gradientAxis = GraphicsGradientHorizontal
+		sliders[i].Style().gradientEnd = $445ca0
+		bars[i] = ui.Root().ProgressBar(0,100,0)
+		bars[i].SetSize(147,21)
+		i :+ 1
+	Next
+	For Local enabled:Int = 0 To 1
+		For Local slider:TUISlider = EachIn sliders
+			slider.SetEnabled(enabled)
+		Next
+		For Local value:Int = EachIn [80,2,100,51,0]
+			For Local j:Int = 0 Until 2
+				sliders[j].SetValue(value)
+				bars[j].SetValue(value)
+			Next
+			a.Render()
+			b.InvalidateAll()
+			b.Render()
+			Compare(actual,reference)
+		Next
+	Next
 End Function
 
 Function CheckGaugeValueText()
@@ -927,7 +1081,13 @@ CheckRotatedFocus()
 For Local angle10:Int = EachIn [0, 370, 900, -1230]
 	CheckRotatedSliderDamage(angle10)
 Next
+CheckSpinBoxReplay(False)
+CheckSpinBoxReplay(True)
+CheckRollerReplay(False)
+CheckRollerReplay(True)
 CheckUIWorkspace()
+CheckGradientPixels()
+CheckGradientControlDamage()
 CheckGaugeValueText()
 CheckGaugeTickCache()
 CheckGroupFade()

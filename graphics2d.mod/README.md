@@ -575,3 +575,19 @@ python3 tools/coveragefont.py \
   drivers.mod/display.mod/fonts.mod/spleen.mod/size32x64.mod/spleen32x64.ebf \
   body.ebf --width 15 --height 24 --descent 3 --bits 4
 ```
+
+### Two-stop gradients
+
+Use logical coordinates and two opaque RGB colours. The horizontal ramp runs
+left to right and the vertical ramp runs top to bottom. The endpoints belong
+to the original rectangle. A clipped view or partial tile samples the same
+pixels as a full redraw. A one-pixel axis takes the first colour. Mono1
+uses the existing raster conversion (zero is off, any other RGB value is on).
+
+```blitzmax
+g.FillRectGradient(12, 8, 60, 14, $26323d, $7895a8, GraphicsGradientVertical)
+g.FillRoundRectGradient(12, 28, 104, 18, 8, $188cbe, $80e8af, GraphicsGradientHorizontal)
+```
+
+Both methods also have default-context functions. Drawing a gradient
+preserves the current drawing colour.

@@ -215,6 +215,14 @@ Type TUIStyle
 	End Rem
 	Field background:UInt
 	Rem
+	bbdoc: Zero for solid fills, or GraphicsGradientHorizontal / GraphicsGradientVertical for a rectangular background.
+	End Rem
+	Field gradientAxis:Int
+	Rem
+	bbdoc: Second RGB colour of the gradient. The background field supplies the first.
+	End Rem
+	Field gradientEnd:UInt
+	Rem
 	bbdoc: Border color in `$RRGGBB` form.
 	End Rem
 	Field border:UInt
@@ -272,6 +280,8 @@ Type TUIStyle
 		result.font = font
 		result.fontScale = fontScale
 		result.foreground = foreground
+		result.gradientAxis = gradientAxis
+		result.gradientEnd = gradientEnd
 		result.background = background
 		result.border = border
 		result.backgroundVisible = backgroundVisible
@@ -282,6 +292,20 @@ Type TUIStyle
 		result.paddingRight = paddingRight
 		result.paddingBottom = paddingBottom
 		Return result
+	End Method
+
+	Rem
+	bbdoc: Paints this style's rectangular or rounded background using its configured colours.
+	End Rem
+	Method FillBackground(graphics:TEmbedded2DContext, x:Int, y:Int, w:Int, h:Int, radius:Int = 0) Final
+		graphics.SetColorValue(background)
+		If gradientAxis = GraphicsGradientHorizontal Or gradientAxis = GraphicsGradientVertical Then
+			graphics.FillRoundRectGradient(x,y,w,h,Max(radius,0),background,gradientEnd,gradientAxis)
+		ElseIf radius > 0 Then
+			graphics.FillRoundRect(x,y,w,h,radius)
+		Else
+			graphics.FillRect(x,y,w,h)
+		End If
 	End Method
 
 	Rem
@@ -304,6 +328,60 @@ Type TUIStyle
 		paddingTop = top
 		paddingRight = right
 		paddingBottom = bottom
+	End Method
+End Type
+
+Rem
+bbdoc: Shareable surface colours for normal, pressed and disabled cards and buttons.
+about: Only the background, gradient and border colours are replaced. Fonts,
+padding, corner radius, focus and artwork still come from the widget style.
+End Rem
+Type TUISurfacePalette Final
+	Private
+	Field normal:TUIStyle
+	Field armed:TUIStyle
+	Field inactive:TUIStyle
+
+	Function Mix:UInt(a:UInt, b:UInt, weight:UInt)
+		Local result:UInt
+		For Local shift:Int = 0 To 16 Step 8
+			Local v:UInt = (((a Shr shift) & 255) * (256 - weight) + ((b Shr shift) & 255) * weight + 128) Shr 8
+			result :| v Shl shift
+		Next
+		Return result
+	End Function
+
+	Function ContrastPole:UInt(rgb:UInt)
+		Local brightness:UInt = ((rgb Shr 16) & 255) * 3 + ((rgb Shr 8) & 255) * 6 + (rgb & 255)
+		If brightness > 1275 Then Return 0
+		Return $ffffff
+	End Function
+
+	Function Tone:TUIStyle(base:UInt, finish:UInt, axis:Int, toward:UInt, amount:UInt)
+		Local paint:TUIStyle = New TUIStyle
+		paint.background = Mix(base,toward,amount)
+		paint.gradientEnd = Mix(finish,toward,amount)
+		paint.gradientAxis = axis
+		paint.border = Mix(paint.background,ContrastPole(paint.background),64)
+		Return paint
+	End Function
+
+	Public
+	Rem
+	bbdoc: Derives three states at setup time from a solid colour or a pair of gradient stops.
+	End Rem
+	Function Create:TUISurfacePalette(base:UInt, finish:UInt = 0, axis:Int = 0)
+		Local palette:TUISurfacePalette = New TUISurfacePalette
+		palette.normal = Tone(base,finish,axis,0,0)
+		palette.armed = Tone(base,finish,axis,ContrastPole(base),48)
+		palette.inactive = Tone(base,finish,axis,$787878,176)
+		Return palette
+	End Function
+
+	Method _Paint:TUIStyle(enabled:Int, pressed:Int)
+		If Not enabled Then Return inactive
+		If pressed Then Return armed
+		Return normal
 	End Method
 End Type
 
@@ -538,6 +616,32 @@ End Function
 Public
 
 Rem
+bbdoc: Optional straight edge accents drawn inside a widget's rectangle.
+End Rem
+Type TUIBorderEdges Final
+	Field left:Int, top:Int, right:Int, bottom:Int
+	Field color:UInt
+
+	Function Create:TUIBorderEdges(left:Int, top:Int, right:Int, bottom:Int, color:UInt)
+		Local edges:TUIBorderEdges = New TUIBorderEdges
+		edges.left = Max(0,left)
+		edges.top = Max(0,top)
+		edges.right = Max(0,right)
+		edges.bottom = Max(0,bottom)
+		edges.color = color
+		Return edges
+	End Function
+
+	Method _Draw(g:TEmbedded2DContext, x:Int, y:Int, w:Int, h:Int)
+		g.SetColorValue(color)
+		If left > 0 Then g.FillRect(x,y,Min(w,left),h)
+		If top > 0 Then g.FillRect(x,y,w,Min(h,top))
+		If right > 0 Then g.FillRect(x+w-Min(w,right),y,Min(w,right),h)
+		If bottom > 0 Then g.FillRect(x,y+h-Min(h,bottom),w,Min(h,bottom))
+	End Method
+End Type
+
+Rem
 bbdoc: Base class for every retained UI element.
 about: A widget stores requested layout properties and the bounds assigned by
 its parent. Applications normally configure widgets through their methods;
@@ -545,6 +649,16 @@ subclasses override PreferredSize, Draw, and the optional interaction hooks to
 provide new visual elements or controls.
 End Rem
 Type TUIWidget
+	Field borderEdges:TUIBorderEdges
+
+	Rem
+	bbdoc: Installs shared per-side edge accents, or Null to clear them.
+	End Rem
+	Method SetBorderEdges(edges:TUIBorderEdges)
+		borderEdges = edges
+		_Invalidate()
+	End Method
+
 	Public
 	Rem
 	bbdoc: Context currently owning this widget, or Null while detached.
@@ -1123,6 +1237,21 @@ honoring explicit requested dimensions.
 	End Rem
 	Method _AdjustFocused:Int(delta:Int)
 		Return False
+	End Method
+
+	Rem
+	bbdoc: Gives a widget's vertical gesture priority over an enclosing scroll view.
+	End Rem
+	Method _OwnsVerticalDrag:Int()
+		Return False
+	End Method
+
+	' A captured gesture may finish past the hit bounds. Ordinary taps stay hit-tested.
+	Method _HasCapturedDrag:Int()
+		Return False
+	End Method
+
+	Method _UpdateMomentum(now:UInt)
 	End Method
 
 	Rem
@@ -1733,6 +1862,16 @@ Embedded.UI.Controls or Embedded.UI.Interactive.
 	End Method
 
 	Rem
+	bbdoc: Adds a labelled linear scale with evenly spaced major and minor divisions.
+	End Rem
+	Method Scale:TUILinearScale(first:Int = 0, last:Int = 100, intervals:Int = 4, subdivisions:Int = 2, vertical:Int = False) Final
+		Local widget:TUILinearScale = New TUILinearScale
+		widget.Configure(first,last,intervals,subdivisions,vertical)
+		Add(widget)
+		Return widget
+	End Method
+
+	Rem
 	bbdoc: Adds a read-only linear progress indicator.
 	param: Minimum represented value.
 	param: Maximum represented value.
@@ -1863,12 +2002,7 @@ Embedded.UI.Controls or Embedded.UI.Interactive.
 		Local style:TUIStyle = DefaultStyle()
 		If uiStyle Then style = uiStyle
 		If drawBackground Or style.backgroundVisible Then
-			graphics.SetColorValue(style.background)
-			If style.cornerRadius > 0 Then
-				graphics.FillRoundRect(X(), Y(), Width(), Height(), style.cornerRadius)
-			Else
-				graphics.FillRect(X(), Y(), Width(), Height())
-			End If
+			style.FillBackground(graphics, X(), Y(), Width(), Height(), style.cornerRadius)
 		End If
 	End Method
 
@@ -2208,6 +2342,19 @@ Rem
 bbdoc: Optional styled content container for dashboard cards and tiles.
 End Rem
 Type TUICard Extends TUIContainer Final
+	Private
+	Field surfacePalette:TUISurfacePalette
+
+	Public
+	Rem
+	bbdoc: Applies shared state colours. Pass Null to restore the style's colours.
+	End Rem
+	Method SetSurfacePalette(palette:TUISurfacePalette)
+		If surfacePalette = palette Then Return
+		surfacePalette = palette
+		_Invalidate()
+	End Method
+
 	Method HasOpaqueBackground:Int() Override
 		Return _HasSolidContainerFill()
 	End Method
@@ -2268,11 +2415,15 @@ Type TUICard Extends TUIContainer Final
 	End Method
 
 	Method Draw(graphics:TEmbedded2DContext) Override
-		Super.Draw(graphics)
 		Local style:TUIStyle = DefaultStyle()
 		If uiStyle Then style = uiStyle
+		Local paint:TUIStyle = style
+		If surfacePalette Then paint = surfacePalette._Paint(Enabled(),Pressed())
+		If drawBackground Or style.backgroundVisible Then
+			paint.FillBackground(graphics, X(), Y(), Width(), Height(), style.cornerRadius)
+		End If
 		If style.borderWidth > 0 Then
-			graphics.SetColorValue(style.border)
+			graphics.SetColorValue(paint.border)
 			For Local edge:Int = 0 Until style.borderWidth
 				graphics.DrawRoundRect(X() + edge, Y() + edge, Width() - edge * 2, ..
 					Height() - edge * 2, Max(style.cornerRadius - edge, 0))
@@ -2699,7 +2850,7 @@ Type TUIScrollView Extends TUIContainer
 	about: Input bindings which report UpdatesScrollMomentum call this during
 their update path.
 	End Rem
-	Method _UpdateMomentum(now:UInt)
+	Method _UpdateMomentum(now:UInt) Override
 		If dragActive Or momentumVelocity = 0 Then Return
 		Local elapsed:UInt = now - momentumLastTime
 		If elapsed = 0 Then Return
@@ -2954,9 +3105,63 @@ callback and emits EVENT_UISELECTIONCHANGED.
 End Type
 
 Rem
+bbdoc: Caption widget supporting an optional intrinsic-size leading or trailing image.
+End Rem
+Type TUIIconCaption Extends TUIWidget Abstract
+	Field captionIcon:TEmbeddedImage
+	Field iconGap:Int, iconTrailing:Int, iconTint:UInt
+
+	Method SetIcon(image:TEmbeddedImage, trailing:Int = False, gap:Int = 4, tint:UInt = $ffffff)
+		captionIcon = image
+		iconGap = Max(0,gap)
+		iconTrailing = trailing
+		iconTint = tint
+		_Invalidate()
+		_RequestLayout()
+	End Method
+
+	Method _IconSpace:Int(text:String)
+		If Not captionIcon Then Return 0
+		If text.Length Then Return captionIcon.Width()+iconGap
+		Return captionIcon.Width()
+	End Method
+
+	Method _DrawIconCaption(g:TEmbedded2DContext, style:TUIStyle, caption:String, centered:Int, wrap:Int = False)
+		Local w:Int = Width()-style.paddingLeft-style.paddingRight
+		Local h:Int = Height()-style.paddingTop-style.paddingBottom
+		If Not g.BeginView(X()+style.paddingLeft,Y()+style.paddingTop,w,h) Then Return
+		Local space:Int = _IconSpace(caption)
+		Local available:Int = Max(0,w-space)
+		Local textWidth:Int
+		If style.font Then textWidth = Min(available,style.font.TextWidth(caption,style.fontScale))
+		Local left:Int
+		If centered Then left = Max(0,(w-textWidth-space)/2)
+		Local ix:Int = left, tx:Int = left
+		If iconTrailing Then
+			If caption.Length Then ix :+ textWidth+iconGap
+		Else
+			tx :+ space
+		End If
+		g.SetColorValue(iconTint)
+		g.DrawImage(captionIcon,ix,(h-captionIcon.Height())/2)
+		If style.font And g.BeginView(tx,0,available,h) Then
+			g.SetFont(style.font)
+			g.SetColorValue(style.foreground)
+			If wrap Then
+				g.DrawTextBox(caption,0,0,available,h,TextAlignLeft,style.fontScale)
+			Else
+				g.DrawText(caption,0,(h-style.font.LineHeight()*style.fontScale)/2,style.fontScale)
+			End If
+			g.EndView()
+		End If
+		g.EndView()
+	End Method
+End Type
+
+Rem
 bbdoc: One focusable and selectable text row owned by a TUIList.
 End Rem
-Type TUIListItem Extends TUIWidget Final
+Type TUIListItem Extends TUIIconCaption Final
 	Public
 	Rem
 	bbdoc: List that owns this item.
@@ -3023,7 +3228,8 @@ Type TUIListItem Extends TUIWidget Final
 			lineHeight = style.font.LineHeight() * style.fontScale
 			textWidth = style.font.TextWidth(itemText, style.fontScale)
 		End If
-		width = textWidth + style.paddingLeft + style.paddingRight
+		If captionIcon Then lineHeight = Max(lineHeight,captionIcon.Height())
+		width = textWidth + _IconSpace(itemText) + style.paddingLeft + style.paddingRight
 		height = lineHeight + style.paddingTop + style.paddingBottom
 		If Context() And Context().Theme() Then
 			height = Max(height, Context().Theme().selectionMinimumHeight)
@@ -3036,16 +3242,15 @@ Type TUIListItem Extends TUIWidget Final
 		Local style:TUIStyle = DefaultStyle()
 		If uiStyle Then style = uiStyle
 		If style.backgroundVisible Then
-			graphics.SetColorValue(style.background)
-			If style.cornerRadius > 0 Then
-				graphics.FillRoundRect(X(), Y(), Width(), Height(), style.cornerRadius)
-			Else
-				graphics.FillRect(X(), Y(), Width(), Height())
-			End If
+			style.FillBackground(graphics, X(), Y(), Width(), Height(), style.cornerRadius)
 		End If
 		If style.borderWidth > 0 Then
 			graphics.SetColorValue(style.border)
 			graphics.DrawRoundRect(X(), Y(), Width(), Height(), style.cornerRadius)
+		End If
+		If captionIcon Then
+			_DrawIconCaption(graphics,style,itemText,False)
+			Return
 		End If
 		If style.font And itemText.Length Then
 			graphics.SetFont(style.font)
@@ -3239,12 +3444,7 @@ Type TUIComboBox Extends TUIWidget Final
 	Method Draw(graphics:TEmbedded2DContext) Override
 		Local style:TUIStyle = DefaultStyle()
 		If uiStyle Then style = uiStyle
-		graphics.SetColorValue(style.background)
-		If style.cornerRadius > 0 Then
-			graphics.FillRoundRect(X(), Y(), Width(), Height(), style.cornerRadius)
-		Else
-			graphics.FillRect(X(), Y(), Width(), Height())
-		End If
+		style.FillBackground(graphics, X(), Y(), Width(), Height(), style.cornerRadius)
 		If style.borderWidth > 0 Then
 			graphics.SetColorValue(style.border)
 			graphics.DrawRoundRect(X(), Y(), Width(), Height(), style.cornerRadius)
@@ -3635,12 +3835,7 @@ Type TUITabButton Extends TUIWidget Final
 	Method Draw(graphics:TEmbedded2DContext) Override
 		Local style:TUIStyle = DefaultStyle()
 		If uiStyle Then style = uiStyle
-		graphics.SetColorValue(style.background)
-		If style.cornerRadius > 0 Then
-			graphics.FillRoundRect(X(), Y(), Width(), Height(), style.cornerRadius)
-		Else
-			graphics.FillRect(X(), Y(), Width(), Height())
-		End If
+		style.FillBackground(graphics, X(), Y(), Width(), Height(), style.cornerRadius)
 		If style.borderWidth > 0 Then
 			graphics.SetColorValue(style.border)
 			graphics.DrawRoundRect(X(), Y(), Width(), Height(), style.cornerRadius)
@@ -3876,7 +4071,7 @@ End Type
 Rem
 bbdoc: Display-only bitmap-font text widget with optional word wrapping.
 End Rem
-Type TUILabel Extends TUIWidget Final
+Type TUILabel Extends TUIIconCaption Final
 	Public
 	Rem
 	bbdoc: Text displayed by the label.
@@ -3907,7 +4102,7 @@ Type TUILabel Extends TUIWidget Final
 		Local style:TUIStyle = uiStyle
 		If Not style And Context() Then style = DefaultStyle()
 		Local left:Int, top:Int, right:Int, bottom:Int
-		If Not wordWrap And style And style.font And ..
+		If Not captionIcon And Not wordWrap And style And style.font And ..
 				style.font.TextChangeBounds(labelText, text, left, top, right, bottom) Then
 			Local x:Int = X() + style.paddingLeft, y:Int = Y() + style.paddingTop
 			_InvalidateArea(x + left * style.fontScale, y + top * style.fontScale, ..
@@ -3963,6 +4158,7 @@ Type TUILabel Extends TUIWidget Final
 			If wordWrap Then
 				Local contentWidth:Int = availableWidth - style.paddingLeft - style.paddingRight
 				If requestedWidth >= 0 Then contentWidth = requestedWidth - style.paddingLeft - style.paddingRight
+				contentWidth :- _IconSpace(labelText)
 				If contentWidth < 1 Then contentWidth = 1
 				_Wrap(contentWidth, style)
 				For Local line:String = EachIn wrappedLines
@@ -3978,6 +4174,10 @@ Type TUILabel Extends TUIWidget Final
 				height = style.font.LineHeight() * style.fontScale * lineCount
 			End If
 		End If
+		If captionIcon Then
+			width :+ _IconSpace(labelText)
+			height = Max(height,captionIcon.Height())
+		End If
 		width :+ style.paddingLeft + style.paddingRight
 		height :+ style.paddingTop + style.paddingBottom
 		If requestedWidth >= 0 Then width = requestedWidth
@@ -3987,6 +4187,10 @@ Type TUILabel Extends TUIWidget Final
 	Method Draw(graphics:TEmbedded2DContext) Override
 		Local style:TUIStyle = DefaultStyle()
 		If uiStyle Then style = uiStyle
+		If captionIcon Then
+			_DrawIconCaption(graphics,style,labelText,False,wordWrap)
+			Return
+		End If
 		If Not style.font Then Return
 		graphics.SetFont(style.font)
 		graphics.SetColorValue(style.foreground)
@@ -4050,7 +4254,20 @@ bbdoc: Focusable action control with optional state-specific artwork.
 about: Activation invokes OnClick and emits EVENT_UIACTION. Pointer activation
 also records its display coordinates in the event.
 End Rem
-Type TUIButton Extends TUIWidget
+Type TUIButton Extends TUIIconCaption
+	Private
+	Field surfacePalette:TUISurfacePalette
+
+	Public
+	Rem
+	bbdoc: Applies shared state colours. Pass Null to restore the style's colours.
+	End Rem
+	Method SetSurfacePalette(palette:TUISurfacePalette)
+		If surfacePalette = palette Then Return
+		surfacePalette = palette
+		_Invalidate()
+	End Method
+
 	Public
 	Rem
 	bbdoc: Text drawn over the button chrome or artwork.
@@ -4164,6 +4381,10 @@ Type TUIButton Extends TUIWidget
 			If normalImage.Width() > width Then width = normalImage.Width()
 			If normalImage.Height() > height Then height = normalImage.Height()
 		End If
+		If captionIcon Then
+			width :+ _IconSpace(buttonText)
+			height = Max(height,captionIcon.Height())
+		End If
 		width :+ style.paddingLeft + style.paddingRight
 		height :+ style.paddingTop + style.paddingBottom
 		If Context() And Context().Theme() Then
@@ -4176,6 +4397,8 @@ Type TUIButton Extends TUIWidget
 	Method Draw(graphics:TEmbedded2DContext) Override
 		Local style:TUIStyle = DefaultStyle()
 		If uiStyle Then style = uiStyle
+		Local paint:TUIStyle = style
+		If surfacePalette Then paint = surfacePalette._Paint(Enabled(),Pressed())
 		Local stateImage:TEmbeddedImage = normalImage
 		If Not Enabled() And disabledImage Then
 			stateImage = disabledImage
@@ -4183,15 +4406,10 @@ Type TUIButton Extends TUIWidget
 			stateImage = pressedImage
 		End If
 		If style.backgroundVisible And Not (stateImage And imageReplacesChrome) Then
-			graphics.SetColorValue(style.background)
-			If style.cornerRadius > 0 Then
-				graphics.FillRoundRect(X(), Y(), Width(), Height(), style.cornerRadius)
-			Else
-				graphics.FillRect(X(), Y(), Width(), Height())
-			End If
+			paint.FillBackground(graphics, X(), Y(), Width(), Height(), style.cornerRadius)
 		End If
 		If style.borderWidth > 0 And Not (stateImage And imageReplacesChrome) Then
-			graphics.SetColorValue(style.border)
+			graphics.SetColorValue(paint.border)
 			For Local edge:Int = 0 Until style.borderWidth
 				If style.cornerRadius > 0 Then
 					graphics.DrawRoundRect(X() + edge, Y() + edge, Width() - edge * 2, ..
@@ -4202,6 +4420,10 @@ Type TUIButton Extends TUIWidget
 			Next
 		End If
 		If stateImage Then _UIDrawImageRect(graphics, stateImage, X(), Y(), Width(), Height())
+		If captionIcon Then
+			_DrawIconCaption(graphics,style,buttonText,True)
+			Return
+		End If
 		If style.font Then
 			graphics.SetFont(style.font)
 			graphics.SetColorValue(style.foreground)
@@ -4349,12 +4571,7 @@ Type TUICheckBox Extends TUIWidget Final
 		Local boxSize:Int = Max(Min(contentHeight, naturalBoxSize), 8)
 		Local boxX:Int = X() + style.paddingLeft
 		Local boxY:Int = Y() + (Height() - boxSize) / 2
-		graphics.SetColorValue(style.background)
-		If style.cornerRadius > 0 Then
-			graphics.FillRoundRect(boxX, boxY, boxSize, boxSize, Min(style.cornerRadius, boxSize / 3))
-		Else
-			graphics.FillRect(boxX, boxY, boxSize, boxSize)
-		End If
+		style.FillBackground(graphics, boxX, boxY, boxSize, boxSize, Min(style.cornerRadius, boxSize / 3))
 		If style.borderWidth > 0 Then
 			graphics.SetColorValue(style.border)
 			graphics.DrawRoundRect(boxX, boxY, boxSize, boxSize, Min(style.cornerRadius, boxSize / 3))
@@ -4714,8 +4931,7 @@ Type TUISwitch Extends TUIWidget Final
 		Local trackWidth:Int = Width() - style.paddingLeft - style.paddingRight
 		Local trackHeight:Int = Height() - style.paddingTop - style.paddingBottom
 		Local radius:Int = trackHeight / 2
-		graphics.SetColorValue(style.background)
-		graphics.FillRoundRect(trackX, trackY, trackWidth, trackHeight, radius)
+		style.FillBackground(graphics, trackX, trackY, trackWidth, trackHeight, radius)
 		If style.borderWidth > 0 Then
 			graphics.SetColorValue(style.border)
 			graphics.DrawRoundRect(trackX, trackY, trackWidth, trackHeight, radius)
@@ -4835,6 +5051,13 @@ Type TUIRangeWidget Extends TUIWidget
 End Type
 
 Rem
+bbdoc: Optional numeric-entry overlay attached to one or more steppers.
+End Rem
+Type TUIStepperEditor Extends TUIContainer Abstract
+	Method Open:Int(source:TUIStepper) Abstract
+End Type
+
+Rem
 bbdoc: Three-part numeric control for decrementing or incrementing a bounded value.
 about: Integer values are native. Decimal mode stores fixed-point scaled integers
 and formats them with a configured number of decimal places. Programmatic setters
@@ -4842,6 +5065,7 @@ are silent; user changes invoke OnChange and emit EVENT_UIVALUECHANGED.
 End Rem
 Type TUIStepper Extends TUIRangeWidget Final
 	Private
+	Field editor:TUIStepperEditor
 	Field stepValue:Int = 1
 	Field decimalPlaces:Int
 	Field decimalScale:Int = 1
@@ -4854,6 +5078,13 @@ Type TUIStepper Extends TUIRangeWidget Final
 	Method New()
 		clickable = True
 		focusable = True
+	End Method
+
+	Rem
+	bbdoc: Enables direct entry from the centre or focused activation. Pass Null to restore ordinary stepping.
+	End Rem
+	Method SetEditor(value:TUIStepperEditor)
+		editor = value
 	End Method
 
 	Rem
@@ -4974,8 +5205,7 @@ Type TUIStepper Extends TUIRangeWidget Final
 	Method Draw(graphics:TEmbedded2DContext) Override
 		Local style:TUIStyle = DefaultStyle()
 		If uiStyle Then style = uiStyle
-		graphics.SetColorValue(style.background)
-		graphics.FillRoundRect(X(), Y(), Width(), Height(), style.cornerRadius)
+		style.FillBackground(graphics, X(), Y(), Width(), Height(), style.cornerRadius)
 		graphics.SetColorValue(style.border)
 		If style.borderWidth > 0 Then graphics.DrawRoundRect(X(), Y(), Width(), Height(), style.cornerRadius)
 		Local partWidth:Int = Width() / 3
@@ -4999,13 +5229,13 @@ Type TUIStepper Extends TUIRangeWidget Final
 
 	Method _ValueText:String()
 		If decimalPlaces <= 0 Then Return String(currentValue)
-		Local units:Int = currentValue
+		Local units:Long = currentValue
 		Local sign:String
 		If units < 0 Then
 			sign = "-"
 			units = -units
 		End If
-		Local fraction:Int = units Mod decimalScale
+		Local fraction:Int = Int(units Mod decimalScale)
 		Local fractionText:String = String(fraction)
 		While fractionText.Length < decimalPlaces
 			fractionText = "0" + fractionText
@@ -5021,6 +5251,7 @@ Type TUIStepper Extends TUIRangeWidget Final
 
 	Public
 	Method _ActivateFocused:Int() Override
+		If editor Then Return editor.Open(Self)
 		_Activate()
 		Return True
 	End Method
@@ -5039,7 +5270,7 @@ Type TUIStepper Extends TUIRangeWidget Final
 	bbdoc: Increments the stepper by one configured step and notifies observers.
 	End Rem
 	Method _Activate()
-		_SetUserValue(currentValue + stepValue)
+		_Adjust(1)
 	End Method
 
 	Rem
@@ -5049,9 +5280,11 @@ Type TUIStepper Extends TUIRangeWidget Final
 	Method _ActivateAt(x:Int)
 		Local partWidth:Int = Max(Width() / 3, 1)
 		If x < X() + partWidth Then
-			_SetUserValue(currentValue - stepValue)
+			_Adjust(-1)
 		Else If x >= X() + partWidth * 2 Then
-			_SetUserValue(currentValue + stepValue)
+			_Adjust(1)
+		ElseIf editor Then
+			editor.Open(Self)
 		End If
 	End Method
 
@@ -5060,7 +5293,8 @@ Type TUIStepper Extends TUIRangeWidget Final
 	param: Signed step count.
 	End Rem
 	Method _Adjust(delta:Int)
-		_SetUserValue(currentValue + delta * stepValue)
+		Local value:Long = currentValue + Long(delta) * stepValue
+		_SetUserValue(Int(Min(Long(maximumValue),Max(Long(minimumValue),value))))
 	End Method
 
 	Rem
@@ -5184,8 +5418,7 @@ Type TUISegmentedControl Extends TUIWidget Final
 		If uiStyle Then style = uiStyle
 		Local active:TUIStyle = style
 		If Context() And Context().Theme() And Enabled() Then active = Context().Theme().controlActive
-		graphics.SetColorValue(style.background)
-		graphics.FillRoundRect(X(), Y(), Width(), Height(), style.cornerRadius)
+		style.FillBackground(graphics, X(), Y(), Width(), Height(), style.cornerRadius)
 		If itemNames.Length = 0 Then Return
 		Local partWidth:Int = Width() / itemNames.Length
 		For Local index:Int = 0 Until itemNames.Length
@@ -5193,8 +5426,7 @@ Type TUISegmentedControl Extends TUIWidget Final
 			Local partRight:Int = X() + (index + 1) * partWidth
 			If index = itemNames.Length - 1 Then partRight = X() + Width()
 			If index = selectedIndex Then
-				graphics.SetColorValue(active.background)
-				graphics.FillRect(partX, Y(), partRight - partX, Height())
+				active.FillBackground(graphics, partX, Y(), partRight - partX, Height())
 			End If
 			If index > 0 Then
 				graphics.SetColorValue(style.border)
@@ -5343,7 +5575,11 @@ Type TUISlider Extends TUIRangeWidget Final
 		' inside the swept thumb bounds, including the track's rounded cap.
 		Local r:Int = Max(radius - 2, 2)
 		Local cy:Int = Y() + Height() / 2
-		_InvalidateArea(Min(oldX, newX) - r, cy - r, Max(oldX, newX) + r + 1, cy + r + 1)
+		Local left:Int = Min(oldX, newX) - r
+		Local active:TUIStyle = style
+		If Context().Theme() And Enabled() Then active = Context().Theme().controlActive
+		If active.gradientAxis = GraphicsGradientHorizontal Then left = Min(left,startX)
+		_InvalidateArea(left, cy - r, Max(oldX, newX) + r + 1, cy + r + 1)
 	End Method
 
 	Method Draw(graphics:TEmbedded2DContext) Override
@@ -5356,11 +5592,9 @@ Type TUISlider Extends TUIRangeWidget Final
 		Local centerY:Int = Y() + Height() / 2
 		Local trackHeight:Int = Max(radius / 3, 2)
 		Local thumbX:Int = startX + Fraction(endX - startX)
-		graphics.SetColorValue(style.background)
-		graphics.FillRoundRect(startX, centerY - trackHeight / 2, endX - startX, trackHeight, trackHeight / 2)
+		style.FillBackground(graphics, startX, centerY - trackHeight / 2, endX - startX, trackHeight, trackHeight / 2)
 		If thumbX > startX Then
-			graphics.SetColorValue(active.background)
-			graphics.FillRoundRect(startX, centerY - trackHeight / 2, thumbX - startX, trackHeight, trackHeight / 2)
+			active.FillBackground(graphics, startX, centerY - trackHeight / 2, thumbX - startX, trackHeight, trackHeight / 2)
 		End If
 		graphics.SetColorValue(active.foreground)
 		graphics.FillCircle(thumbX, centerY, Max(radius - 2, 2))
@@ -5408,6 +5642,117 @@ Type TUISlider Extends TUIRangeWidget Final
 End Type
 
 Rem
+bbdoc: Read-only horizontal or vertical scale with cached integer labels.
+End Rem
+Type TUILinearScale Extends TUIWidget Final
+	Private
+	Field labels:String[17]
+	Field majorCount:Int, divisions:Int, upright:Int
+
+	Public
+	Method New()
+		Configure(0,100)
+	End Method
+
+	Rem
+	bbdoc: Sets inclusive endpoints, 1..16 major intervals and 1..8 subdivisions per interval.
+	about: The first value is at the left or bottom. Descending ranges are supported.
+	Labels are formatted during configuration. Crowded labels are omitted during drawing.
+	End Rem
+	Method Configure(first:Int, last:Int, intervals:Int = 4, subdivisions:Int = 2, vertical:Int = False)
+		majorCount = Min(16,Max(1,intervals))
+		divisions = Min(8,Max(1,subdivisions))
+		upright = vertical
+		For Local i:Int = 0 To majorCount
+			labels[i] = String(Int(Long(first) + (Long(last)-first)*i/majorCount))
+		Next
+		For Local i:Int = majorCount + 1 To 16
+			labels[i] = ""
+		Next
+		_Invalidate()
+		_RequestLayout()
+	End Method
+
+	Method DefaultStyle:TUIStyle() Override
+		If Context() And Context().Theme() Then Return Context().Theme().label
+		Return Super.DefaultStyle()
+	End Method
+
+	Method PreferredSize(availableWidth:Int, availableHeight:Int, width:Int Var, height:Int Var) Override
+		Local style:TUIStyle = DefaultStyle()
+		If uiStyle Then style = uiStyle
+		width = 128
+		height = 8
+		If style.font Then height :+ style.font.LineHeight()*style.fontScale
+		If upright Then
+			height = 128
+			width = 8
+			If style.font Then
+				For Local i:Int = 0 To majorCount
+					width = Max(width,8 + style.font.TextWidth(labels[i],style.fontScale))
+				Next
+			End If
+		End If
+		If requestedWidth >= 0 Then width = requestedWidth
+		If requestedHeight >= 0 Then height = requestedHeight
+	End Method
+
+	Method Draw(graphics:TEmbedded2DContext) Override
+		If Width() <= 0 Or Height() <= 0 Then Return
+		Local style:TUIStyle = DefaultStyle()
+		If uiStyle Then style = uiStyle
+		graphics.SetColorValue(style.foreground)
+		If style.font Then graphics.SetFont(style.font)
+		Local vx:Int = graphics.ViewportX(), vy:Int = graphics.ViewportY()
+		Local vw:Int = graphics.ViewportWidth(), vh:Int = graphics.ViewportHeight()
+		Local left:Int = X() + graphics.OriginX(), top:Int = Y() + graphics.OriginY()
+		Local cx:Int = Max(left,vx), cy:Int = Max(top,vy)
+		graphics.SetViewport(cx,cy,Min(left+Width(),vx+vw)-cx,Min(top+Height(),vy+vh)-cy)
+		Local extent:Int = Width(), depth:Int = Height()
+		If upright Then
+			extent = Height()
+			depth = Width()
+			graphics.FillRect(X(),Y(),1,extent)
+		Else
+			graphics.FillRect(X(),Y(),extent,1)
+		End If
+		Local steps:Int = majorCount * divisions
+		Local nextLabel:Int
+		For Local i:Int = 0 To steps
+			Local distance:Int = Int(Long(extent-1)*i/steps)
+			Local tick:Int = Min(depth,3)
+			Local major:Int = (i Mod divisions) = 0
+			If major Then tick = Min(depth,6)
+			If upright Then
+				graphics.FillRect(X(),Y()+distance,tick,1)
+			Else
+				graphics.FillRect(X()+distance,Y(),1,tick)
+			End If
+			If Not major Or Not style.font Then Continue
+			Local index:Int = i/divisions
+			If upright Then index = majorCount-index
+			Local w:Int = style.font.TextWidth(labels[index],style.fontScale)
+			Local h:Int = style.font.LineHeight()*style.fontScale
+			Local along:Int = w, across:Int = h
+			If upright Then
+				along = h
+				across = w
+			End If
+			If along > extent Or across + 8 > depth Then Continue
+			Local offset:Int = Max(0,Min(extent-along,distance-along/2))
+			If offset < nextLabel Then Continue
+			nextLabel = offset + along + 1
+			If upright Then
+				graphics.DrawText(labels[index],X()+8,Y()+offset,style.fontScale)
+			Else
+				graphics.DrawText(labels[index],X()+offset,Y()+8,style.fontScale)
+			End If
+		Next
+		graphics.SetViewport(vx,vy,vw,vh)
+	End Method
+End Type
+
+Rem
 bbdoc: Display-only horizontal indicator for a bounded value.
 End Rem
 Type TUIProgressBar Extends TUIRangeWidget Final
@@ -5439,6 +5784,10 @@ Type TUIProgressBar Extends TUIRangeWidget Final
 		' At narrow widths the renderer clamps both rounded ends.
 		Local left:Int
 		If shorter >= radius * 2 Then left = shorter - radius
+		' A horizontal ramp is rescaled across the entire changing fill.
+		Local fill:TUIStyle = style
+		If Context().Theme() Then fill = Context().Theme().progressFill
+		If fill.gradientAxis = GraphicsGradientHorizontal Then left = 0
 		Local x:Int = X() + style.paddingLeft
 		Local y:Int = Y() + style.paddingTop
 		If oldWidth <> newWidth Then _InvalidateArea(x + left, y, x + Max(oldWidth, newWidth), y + h)
@@ -5454,12 +5803,10 @@ Type TUIProgressBar Extends TUIRangeWidget Final
 		Local barWidth:Int = Width() - style.paddingLeft - style.paddingRight
 		Local barHeight:Int = Height() - style.paddingTop - style.paddingBottom
 		Local radius:Int = Min(style.cornerRadius, barHeight / 2)
-		graphics.SetColorValue(style.background)
-		graphics.FillRoundRect(barX, barY, barWidth, barHeight, radius)
+		style.FillBackground(graphics, barX, barY, barWidth, barHeight, radius)
 		Local fillWidth:Int = Fraction(barWidth)
 		If fillWidth > 0 Then
-			graphics.SetColorValue(fill.background)
-			graphics.FillRoundRect(barX, barY, fillWidth, barHeight, radius)
+			fill.FillBackground(graphics, barX, barY, fillWidth, barHeight, radius)
 		End If
 		If style.borderWidth > 0 Then
 			graphics.SetColorValue(style.border)
@@ -6008,8 +6355,7 @@ Type TUISparkline Extends TUIWidget Final
 		If uiStyle Then style = uiStyle
 		Local activeStyle:TUIStyle = style
 		If Context() And Context().Theme() Then activeStyle = Context().Theme().progressFill
-		graphics.SetColorValue(style.background)
-		graphics.FillRoundRect(X(), Y(), Width(), Height(), style.cornerRadius)
+		style.FillBackground(graphics, X(), Y(), Width(), Height(), style.cornerRadius)
 		If style.borderWidth > 0 Then
 			graphics.SetColorValue(style.border)
 			graphics.DrawRoundRect(X(), Y(), Width(), Height(), style.cornerRadius)
@@ -7692,6 +8038,7 @@ and focus indicator. Clipping containers narrow the Graphics2D viewport.
 			Next
 		End If
 		widget.DrawOverlay(graphics)
+		If Not covered And widget.borderEdges Then widget.borderEdges._Draw(graphics,widget.X(),widget.Y(),widget.Width(),widget.Height())
 		If widget = focusedWidget Then _DrawFocus(widget)
 	End Method
 
@@ -7755,8 +8102,7 @@ and focus indicator. Clipping containers narrow the Graphics2D viewport.
 	End Rem
 	Method _UpdateScrollMomentum(widget:TUIWidget, now:UInt)
 		If Not widget Or Not widget.Visible() Then Return
-		Local scroll:TUIScrollView = TUIScrollView(widget)
-		If scroll Then scroll._UpdateMomentum(now)
+		widget._UpdateMomentum(now)
 		Local hosted:TUIContext = widget._HostedUI()
 		If hosted Then
 			hosted._UpdateScrollMomentum(hosted.rootWidget, now)

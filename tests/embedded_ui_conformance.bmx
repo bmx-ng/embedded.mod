@@ -191,6 +191,77 @@ Function Check(condition:Int, message:String)
 	If Not condition Then RuntimeError message
 End Function
 
+Function RunSurfacePaletteTests()
+	Local frame:TDisplayBuffer = TDisplayBuffer.Create(32,24,DisplayPixelFormatRGB888)
+	Local g:TEmbedded2DContext = TEmbedded2DContext.Create(frame)
+	Local button:TUIButton = New TUIButton
+	Local style:TUIStyle = TUIStyle.Create($ffffff,$123456,True)
+	style.borderWidth = 1
+	style.border = $246813
+	button.SetStyle(style)
+	button._SetBounds(1,1,28,20)
+	button.SetSurfacePalette(TUISurfacePalette.Create($194362))
+	button.Draw(g)
+	Check(frame.Pixel(10,10) = $194362,"Palette did not use base colour")
+	Local edge:UInt = frame.Pixel(1,1)
+	Check(edge <> $194362,"Palette border missing")
+	button._SetPressed(True)
+	button.Draw(g)
+	Local armed:UInt = frame.Pixel(10,10)
+	Check(armed <> $194362 And frame.Pixel(1,1) <> edge,"Pressed colours did not change")
+	button.SetEnabled(False)
+	button.Draw(g)
+	Check(frame.Pixel(10,10) <> armed And frame.Pixel(10,10) <> $194362,"Disabled surface missing")
+	button.SetSurfacePalette(Null)
+	button.Draw(g)
+	Check(frame.Pixel(10,10) = style.background And frame.Pixel(1,1) = style.border,"Style colours did not restore")
+End Function
+
+Function RunScaleTests()
+	Local actual:TDisplayBuffer = TDisplayBuffer.Create(69,69,DisplayPixelFormatMono1)
+	Local expected:TDisplayBuffer = TDisplayBuffer.Create(69,69,DisplayPixelFormatMono1)
+	Local g:TEmbedded2DContext = TEmbedded2DContext.Create(actual)
+	Local ref:TEmbedded2DContext = TEmbedded2DContext.Create(expected)
+	Local widget:TUILinearScale = New TUILinearScale
+	Local style:TUIStyle = TUIStyle.Create()
+	style.font = Spleen5x8Font()
+	widget.SetStyle(style)
+	ref.SetFont(style.font)
+	ref.SetColorValue($ffffff)
+	For Local vertical:Int = 0 To 1
+		actual.Clear()
+		expected.Clear()
+		widget._SetBounds(2,2,65,65)
+		widget.Configure(10,-10,2,2,vertical)
+		widget.Draw(g)
+		If vertical Then
+			ref.FillRect(2,2,1,65)
+			ref.DrawText("-10",10,2)
+			ref.DrawText("0",10,30)
+			ref.DrawText("10",10,59)
+		Else
+			ref.FillRect(2,2,65,1)
+			ref.DrawText("10",2,10)
+			ref.DrawText("0",32,10)
+			ref.DrawText("-10",52,10)
+		End If
+		For Local i:Int = 0 To 4
+			Local length:Int = 3
+			If (i Mod 2) = 0 Then length = 6
+			If vertical Then
+				ref.FillRect(2,2+i*16,length,1)
+			Else
+				ref.FillRect(2+i*16,2,1,length)
+			End If
+		Next
+		For Local y:Int = 0 Until actual.Height()
+			For Local x:Int = 0 Until actual.Width()
+				Check(actual.Pixel(x,y) = expected.Pixel(x,y),"Linear scale marks or labels differ")
+			Next
+		Next
+	Next
+End Function
+
 Function RunCustomInteractionTests(touch:TFakeTouch)
 	Local customFrame:TDisplayBuffer = TDisplayBuffer.Create(120, 60, DisplayPixelFormatMono1)
 	Local customUI:TUIContext = TUITouchInput.CreateContextWithBuffer(customFrame, Null, touch, ..
@@ -916,5 +987,7 @@ For Local passiveContext:TUIContext = EachIn passiveContexts
 	passiveContext.Close()
 Next
 Print "embedded UI conformance: display-only"
+RunScaleTests()
+RunSurfacePaletteTests()
 touch.StopEvents()
 Print "embedded UI conformance: PASS"
