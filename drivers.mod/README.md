@@ -746,6 +746,12 @@ currently disabled for this preset.
 Build with
 `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano -heap-region psram -heap 512k tests/hardware/display/ssd1680_p4_nano_bringup.bmx`.
 
+On the WeAct Studio 2.13-inch monochrome module connected to the
+ESP32-P4-NANO at 2 MHz, the edge test showed the white frame on all
+four sides with a clean black bottom edge. All 4,000 framebuffer bytes
+matched the expected pattern. The full presentation took 1,905 ms
+including entry into deep sleep.
+
 ### SSD1681 SPI three-colour e-paper
 
 `TSSD1681Config.Waveshare154BV2()` describes the Waveshare 1.54-inch
