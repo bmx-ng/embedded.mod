@@ -23,6 +23,9 @@ Type TSSD1680Config Extends TSSD168xConfig
 		config.columnOffset = 8 ' WeAct RAM X addresses $01 through $10, in bytes.
 		config.orientation = DisplayOrientation270
 		config.recommendedBusHz = 2000000
+		config.partialBorder = $80
+		config.partialMode = $ff
+		config.seedBothBanks = True
 		' 250 gates. Increment both addresses for top-down Mono1 storage.
 		config.initialization = [..
 			TDisplayInitCommand.Create($01, [Byte($f9), Byte(0), Byte(0)]), ..
@@ -47,7 +50,7 @@ Type TSSD1680Display Extends TSSD168xDisplay
 	Function Create:TSSD1680Display(controller:Int, chipSelectPin:UInt, dataCommandPin:UInt, ..
 			resetPin:UInt, busyPin:UInt, config:TSSD1680Config)
 		If Not config Or config.width > 176 Or config.columnOffset > 176 - config.width Or ..
-				config.height > 296 Or config.partialUpdates Then Return Null
+				config.height > 296 Then Return Null
 		Local display:TSSD1680Display = New TSSD1680Display
 		If Not Configure(display, controller, chipSelectPin, dataCommandPin, resetPin, busyPin, config) Then Return Null
 		Return display

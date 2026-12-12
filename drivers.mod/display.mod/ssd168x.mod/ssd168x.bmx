@@ -24,6 +24,9 @@ Type TSSD168xConfig Extends TDisplayPanelConfig
 	bbdoc: Keep a reference image for differential updates until DeepSleep().
 	End Rem
 	Field partialUpdates:Int
+	Field partialMode:Byte = $fc
+	Field partialBorder:Int = -1
+	Field seedBothBanks:Int
 End Type
 
 Type TSSD168xDisplay Extends TDisplay
@@ -42,6 +45,9 @@ Type TSSD168xDisplay Extends TDisplay
 	Field enabled:Int
 	Field errorMessage:String
 	Field partialUpdates:Int
+	Field partialMode:Byte = $fc
+	Field partialBorder:Int = -1
+	Field seedBothBanks:Int
 	Field referenceValid:Int
 	Field powered:Int
 
@@ -68,6 +74,9 @@ Type TSSD168xDisplay Extends TDisplay
 		display.displayHeight = config.height
 		display.refreshTimeoutMs = config.refreshTimeoutMs
 		display.partialUpdates = config.partialUpdates
+		display.partialMode = config.partialMode
+		display.partialBorder = config.partialBorder
+		display.seedBothBanks = config.seedBothBanks
 		display.initialization = config.initialization
 		If Not display.SetOrientation(config.orientation) Then Return False
 		Return True
@@ -158,6 +167,9 @@ Type TSSD168xDisplay Extends TDisplay
 			y1 = displayHeight
 			If Not PowerOff() Or Not ResetAndConfigure() Then Return Fail("reset or panel setup failed")
 		End If
+		If differential And partialBorder >= 0 Then
+			If Not CommandByte($3c, Byte(partialBorder)) Then Return Fail("partial border setup failed")
+		End If
 		' Expand outwards to whole bytes in the retained framebuffer.
 		Local firstByte:Int = x0 Shr 3
 		Local lastByte:Int = (x1 - 1) Shr 3
@@ -168,13 +180,19 @@ Type TSSD168xDisplay Extends TDisplay
 		Local rowBytes:Int = lastByte - firstByte + 1
 		If Not WriteImage($24, start, stride, firstByte, y0, rowBytes, y1 - y0) Then Return Fail("image transfer failed")
 
+		' Seed the previous image before the first differential session.
+		If partialUpdates And seedBothBanks And Not differential Then
+			If Not WriteImage($26, start, stride, firstByte, y0, rowBytes, y1 - y0) Then Return Fail("initial reference failed")
+		End If
+
 		Local mode:Byte = $f7
 		If differential Then
 			' Use both RAM banks with the controller's built-in differential waveform.
 			Local options:Byte[2]
 			If Not Command($21, Varptr options[0], 2) Then Return Fail("RAM selection failed")
-			mode = $fc
-			powered = True
+			mode = partialMode
+			' Bits 1 and 0 shut down the analogue supply and oscillator.
+			powered = (mode & 3) <> 3
 		End If
 		If Not CommandByte($22, mode) Or Not Command($20) Then Return Fail("refresh command failed")
 		If Not WaitIdle(refreshTimeoutMs, True) Then Return Fail("refresh BUSY signal missing or timed out")

@@ -482,7 +482,7 @@ On drivers with partial presentation, dirty regions reduce transferred
 pixels. Repaint each old pixel that must disappear as well as the new content.
 The JD79660 and SSD1681 e-paper drivers combine dirty regions into
 one full refresh that can block for tens of seconds. Batch drawing changes before
-presenting to those panels. SSD1683 behaves the same by default. With
+presenting to those panels. SSD1680 and SSD1683 behave the same by default. With
 `config.partialUpdates = True`, use `PresentDirty()` for a single partial
 window after the initial full refresh and `Present()` for a full refresh.
 

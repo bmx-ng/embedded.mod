@@ -739,9 +739,20 @@ The [static diagnostic](../tests/hardware/display/ssd1680_p4_nano_bringup.bmx)
 uses the [WeAct 4.2-inch P1 wiring](#ssd1683-spi-monochrome-e-paper)
 on the ESP32-P4-NANO at 2 MHz. It performs one full refresh and enters
 deep sleep following the [WeAct example](https://github.com/WeActStudio/WeActStudio.EpaperModule/blob/master/Doc/2.13%20Inch%20Black%26Write/YRD0213BBS800F41HP-M7.c).
-Check both borders, upright text, the black swatch on the left, the white
-swatch on the right and the two clipped edge marks. Partial updates are
-currently disabled for this preset.
+The default pattern was verified on this panel with complete borders,
+upright text, correctly positioned swatches and matching edge markers.
+
+For the [partial refresh counter](../tests/hardware/display/ssd1680_p4_nano_partial.bmx),
+use the same build options and wiring. Set `config.partialUpdates = True`
+before creating the display. Enable `SetDirtyTracking()` on the bound
+framebuffer and call `PresentDirty()` after redrawing the changed area.
+The first frame initializes both RAM banks. Subsequent dirty windows
+use the preset's floating border and update command `$FF`. Use `Present()`
+for a full refresh and `display.DeepSleep()` at the end of the session.
+
+On the ESP32-P4-NANO at 2 MHz, the initial 0 took 1,873 ms. The nine
+partial presentations took 638–639 ms each, including SPI transfer,
+BUSY wait and reference synchronization. The counter then entered sleep.
 
 Build with
 `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano -heap-region psram -heap 512k tests/hardware/display/ssd1680_p4_nano_bringup.bmx`.
