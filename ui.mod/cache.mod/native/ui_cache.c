@@ -81,3 +81,34 @@ void bmx_ui_cache_copy(uint8_t *dst, const uint8_t *src, int pitch,
     for (int row = 0; row < height; ++row, offset += pitch)
         memcpy(dst + offset, src + offset, (size_t)width * 2);
 }
+
+/* Replace a band of whole rows. Each run terminates at a row boundary.
+ * Slide the suffix to the end of the existing budget before writing, so
+ * even a growing band needs no temporary allocation. A failed rewrite
+ * invalidates the entry. The caller still has the correctly drawn pixels. */
+int bmx_ui_cache_patch(uint8_t *cache, int capacity, int used,
+                       const uint8_t *src, int pitch, int w, int h,
+                       int top, int rows) {
+    if (!cache || !src || used <= 0 || used > capacity || w <= 0 || w > 65535 ||
+        pitch < 2*w || top < 0 || rows <= 0 || h <= 0 || top > h - rows) return 0;
+    int pos = 0, start = 0;
+    for (int y = 0; y < top + rows; ++y) {
+        if (y == top) start = pos;
+        int left = w;
+        while (left) {
+            uint16_t length;
+            if (used - pos < 4) return 0;
+            memcpy(&length, cache + pos, 2);
+            if (!length || length > left) return 0;
+            pos += 4;
+            left -= length;
+        }
+    }
+    int tail = used - pos;
+    memmove(cache + capacity - tail, cache + pos, tail);
+    int n = bmx_ui_cache_pack(cache + start, capacity - tail - start,
+                              src + (size_t)top * pitch, pitch, w, rows);
+    if (!n) return 0;
+    memmove(cache + start + n, cache + capacity - tail, tail);
+    return start + n + tail;
+}

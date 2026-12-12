@@ -13,12 +13,16 @@ Function Key:Long()
 End Function
 
 Type TPaint Extends TUIWidget
-	Field paints:Int
+	Field paints:Int, stripe:Int
 	Field colour:UInt = $ff0000
 	Method Draw(g:TEmbedded2DContext) Override
 		paints :+ 1
 		g.SetColorValue(colour)
 		g.FillRect(X(),Y(),Width(),Height())
+		If stripe Then
+			g.SetColorValue($0000ff)
+			g.FillRect(X()+4,Y()+1,1,Height()-2)
+		End If
 	End Method
 End Type
 
@@ -63,6 +67,28 @@ Type TPair Extends TDisplay
 		Return True
 	End Method
 End Type
+
+Global leaf:TPaint
+Function DescribeDamage:Int(entry:TUIRegionCache, previous:Long, current:Long)
+	Check(previous < current,"Revision order")
+	If current = 7 Then
+		entry.PatchRect(4,1,1,9,leaf)
+		Return True
+	End If
+	entry.PatchRect(0,0,37,4)
+	entry.PatchRect(0,4,37,7)
+	Select current
+		Case 4
+			entry.PatchRect(-1,0,1,1)
+		Case 5
+			For Local i:Int = 1 To 3
+				entry.PatchRect(0,0,1,1)
+			Next
+		Case 6
+			Return False
+	End Select
+	Return True
+End Function
 
 Local panel:TPair = New TPair
 Local ui:TUICachedContext = TUICachedContext.CreateCached(panel)
@@ -127,6 +153,32 @@ before = first.paints
 Check(ui.Present() > 0 And first.paints > before,"Pressed bypass")
 first._SetPressed(False)
 ui.Present()
+cache.SetPatchHandler(DescribeDamage)
+version = 3
+first.colour = $ff0000
+first.Invalidate()
+Check(ui.Present() > 0 And cache.PatchCount() = 1 And cache.BytesUsed() = 44,"Two patch bands")
+Check(ui.Frame().Pixel(1,0) = $ff0000 And ui.Frame().Pixel(36,10) = $ff0000,"Both bands drawn")
+before = first.paints
+ui.Frame().SetPixel(4,8,$0000ff)
+first.Invalidate()
+Check(ui.Present() > 0 And first.paints = before And ui.Frame().Pixel(4,8) = $ff0000,"Replay updated runs")
+For Local bad:Int = 4 To 6
+	version = bad
+	first.Invalidate()
+	before = first.paints
+	Check(ui.Present() > 0 And first.paints = before+1 And cache.PatchCount() = 1,"Reject invalid patch")
+Next
+leaf = first
+version = 7
+first.stripe = True
+first.Invalidate()
+Check(ui.Present() > 0 And cache.PatchCount() = 2 And cache.OverflowCount() = 1 And Not cache.BytesUsed(),"Patch overflow")
+Check(ui.Frame().Pixel(4,9) = $0000ff And ui.Frame().Pixel(5,9) = $ff0000,"Direct clipped leaf")
+first.stripe = False
+version = 8
+first.Invalidate()
+Check(ui.Present() > 0 And cache.BytesUsed() = 44 And ui.Frame().Pixel(4,9) = $ff0000,"Recover after overflow")
 ui.ReleaseCaches()
 before = first.paints
 first.Invalidate()

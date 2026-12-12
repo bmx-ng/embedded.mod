@@ -8,6 +8,7 @@ Import "native/ui_cache.c"
 Private
 Extern "C"
 	Function PackRegion:Int(cache:Byte Ptr, capacity:Int, src:Byte Ptr, pitch:Int,w:Int,h:Int) = "bmx_ui_cache_pack"
+	Function PatchRows:Int(cache:Byte Ptr, capacity:Int, used:Int, src:Byte Ptr, pitch:Int,w:Int,h:Int,top:Int,rows:Int) = "bmx_ui_cache_patch"
 	Function UnpackRegion:Int(cache:Byte Ptr, bytes:Int, dst:Byte Ptr, pitch:Int,w:Int,h:Int) = "bmx_ui_cache_unpack"
 	Function CopyRegion(dst:Byte Ptr, src:Byte Ptr, pitch:Int, x:Int, y:Int, w:Int, h:Int) = "bmx_ui_cache_copy"
 End Extern
@@ -24,13 +25,17 @@ Type TUIRegionCache Final
 	Field following:TUIRegionCache
 	Field x:Int, y:Int, w:Int, h:Int, used:Int, enabled:Int = True
 	Field key:Long
-	Field hits:Int, misses:Int, overflows:Int
+	Field hits:Int, misses:Int, overflows:Int, patches:Int
+	Field describe:Int(entry:TUIRegionCache, previous:Long, current:Long)
+	Field painters:TUIWidget[4]
+	Field rects:Int[16]
+	Field count:Int, collecting:Int
 
 	Method Ready:Int()
 		Local node:TUIWidget = widget
 		While node
 			If Not node.Visible() Or node.Pressed() Then Return False
-			node = node.Parent()
+			node = node.uiParent
 		Wend
 		Return True
 	End Method
@@ -47,6 +52,46 @@ Type TUIRegionCache Final
 
 	Method BytesUsed:Int()
 		Return used
+	End Method
+
+	Rem
+	bbdoc: Reports successful incremental repaints separately from unchanged hits and full misses.
+	End Rem
+	Method PatchCount:Int()
+		Return patches
+	End Method
+
+	Rem
+	bbdoc: Optionally describe all changed pixels between the stored and requested revisions.
+	about: Call PatchRect for up to four screen rectangles and return True. Return False for a full repaint.
+	End Rem
+	Method SetPatchHandler(handler:Int(entry:TUIRegionCache, previous:Long, current:Long))
+		describe = handler
+	End Method
+
+	Rem
+	bbdoc: Declares one changed area during the patch callback. Invalid or excess areas force a full repaint.
+	about: Omit painter for normal clipped scene rendering. Supply a leaf widget only when
+	its Draw method alone replaces every changed pixel, including the old content.
+	End Rem
+	Method PatchRect(left:Int, top:Int, width:Int, height:Int, painter:TUIWidget = Null)
+		If Not collecting Then Return
+		If count >= 16 Or left < x Or top < y Or width <= 0 Or height <= 0 Or ..
+				left > x+w-width Or top > y+h-height Then
+			collecting = False
+			Return
+		End If
+		If painter And (painter.uiContext <> widget.uiContext Or Not painter.Visible() Or ..
+				left < painter.uiX Or top < painter.uiY Or left+width > painter.uiX+painter.uiWidth Or top+height > painter.uiY+painter.uiHeight) Then
+			collecting = False
+			Return
+		End If
+		painters[count/4] = painter
+		rects[count] = left
+		rects[count+1] = top
+		rects[count+2] = width
+		rects[count+3] = height
+		count :+ 4
 	End Method
 
 	Method HitCount:Int()
@@ -82,12 +127,36 @@ Type TUIRegionCache Final
 
 	' Only complete, visible regions may be captured. A larger repaint always
 	' draws normally and can prime multiple entries in a single pass.
-	Method _Visit:Int(ui:TUIContext, raster:TDisplayBuffer, l:Int,t:Int,r:Int,b:Int, save:Int)
-		If Not enabled Or Not widget.Visible() Then Return False
-		Local px:Int = widget.X(), py:Int = widget.Y(), width:Int = widget.Width(), height:Int = widget.Height()
-		If width <= 0 Or height <= 0 Or px < l Or py < t Or width > r-px Or height > b-py Then Return False
-		If Not save And (px <> l Or py <> t Or width <> r-l Or height <> b-t) Then Return False
-		If widget.Context() <> ui Or Not Ready() Then Return False
+	Method _Visit:Int(ui:TUICachedContext, raster:TDisplayBuffer, l:Int,t:Int,r:Int,b:Int, save:Int)
+		Local entry:TUIRegionCache = Self
+		While entry
+			Local owner:TUIWidget = entry.widget
+			Local matches:Int
+			If save Then
+				matches = owner.uiX >= l And owner.uiY >= t And owner.uiWidth > 0 And owner.uiHeight > 0 And ..
+					owner.uiWidth <= r-owner.uiX And owner.uiHeight <= b-owner.uiY
+			Else
+				matches = owner.uiX = l And owner.uiY = t And owner.uiWidth = r-l And owner.uiHeight = b-t
+			End If
+			If matches And entry.enabled Then
+				If entry._Transfer(ui,raster,save) Then Return True
+			End If
+			entry = entry.following
+		Wend
+		Return False
+	End Method
+
+	Private
+	Method ResetPainters()
+		For Local i:Int = 0 Until count/4
+			painters[i] = Null
+		Next
+		count = 0
+	End Method
+
+	Method _Transfer:Int(ui:TUICachedContext, raster:TDisplayBuffer, save:Int)
+		Local px:Int = widget.uiX, py:Int = widget.uiY, width:Int = widget.uiWidth, height:Int = widget.uiHeight
+		If widget.uiContext <> ui Or Not Ready() Then Return False
 		Local focus:TUIWidget = ui.FocusedWidget()
 		If focus And focus.X() < px+width And focus.Y() < py+height And ..
 				focus.X()+focus.Width() > px And focus.Y()+focus.Height() > py Then Return False
@@ -104,10 +173,31 @@ Type TUIRegionCache Final
 			used = PackRegion(Varptr storage[0],storage.Length,pixels,pitch,w,h)
 			If Not used Then overflows :+ 1
 		Else
-			If used And key = state And px = x And py = y And width = w And height = h And ..
-					UnpackRegion(Varptr storage[0],used,pixels,pitch,w,h) Then
-				hits :+ 1
-				Return True
+			If used And px = x And py = y And width = w And height = h Then
+				Local replay:Int = key = state
+				If Not replay And describe Then
+					count = 0
+					collecting = True
+					replay = describe(Self,key,state) And collecting And count > 0
+					collecting = False
+					If Not replay Then ResetPainters()
+				End If
+				If replay And UnpackRegion(Varptr storage[0],used,pixels,pitch,w,h) Then
+					If key = state Then
+						hits :+ 1
+						Return True
+					End If
+					For Local i:Int = 0 Until count Step 4
+						ui._Repaint(rects[i],rects[i+1],rects[i+2],rects[i+3],painters[i/4])
+						If used Then used = PatchRows(Varptr storage[0],storage.Length,used,pixels,pitch,w,h,rects[i+1]-y,rects[i+3])
+					Next
+					ResetPainters()
+					If Not used Then overflows :+ 1
+					key = state
+					patches :+ 1
+					Return True
+				End If
+				If replay Then ResetPainters()
 			End If
 			misses :+ 1
 		End If
@@ -189,22 +279,25 @@ Type TUICachedContext Extends TUIContext
 		Super.InvalidateAll()
 	End Method
 
+	Method _Repaint(x:Int,y:Int,w:Int,h:Int,painter:TUIWidget)
+		Local saved:Int = canvas.PushState()
+		canvas.SetViewport(x,y,w,h)
+		If painter Then
+			painter.Draw(canvas)
+		Else
+			Super.DrawScene(canvas,x,y,w,h)
+		End If
+		If saved Then canvas.PopState()
+	End Method
+
 	Method DrawScene(g:TEmbedded2DContext,x:Int,y:Int,w:Int,h:Int) Override
 		If Not canReplay Or x < 0 Or y < 0 Or w > back.Width()-x Or h > back.Height()-y Then
 			Super.DrawScene(g,x,y,w,h)
 			Return
 		End If
-		Local entry:TUIRegionCache = entries
-		While entry
-			If entry._Visit(Self,back,x,y,x+w,y+h,False) Then Return
-			entry = entry._Next()
-		Wend
+		If entries._Visit(Self,back,x,y,x+w,y+h,False) Then Return
 		Super.DrawScene(g,x,y,w,h)
-		entry = entries
-		While entry
-			entry._Visit(Self,back,x,y,x+w,y+h,True)
-			entry = entry._Next()
-		Wend
+		entries._Visit(Self,back,x,y,x+w,y+h,True)
 	End Method
 
 	Rem

@@ -873,7 +873,17 @@ fourth position argument to change either. Use `tabs.TabButtonAt(index)`
 to set an image, tint, gap or scale after page creation. The active selector
 uses `theme.controlActive`. `SetTabsAtBottom(False)` restores top placement.
 The height argument is a minimum in display pixels, limited by the available
-space. `presets.ClearSelection()` silently removes the highlight after a
+space. When your layout has a known selector height, `tabs.SetTabHeight(84)`
+overrides the minimum and skips measuring each selector during placement.
+Choose a height that fits the icons and captions in every state.
+`tabs.SetTabHeight(0)` restores automatic sizing.
+
+Touching a segment applies `theme.controlPressed` to that segment alone.
+The highlight follows your finger. A different selected segment keeps
+`theme.controlActive` until release. Releasing outside cancels the tap.
+The focus outline still surrounds the entire control.
+
+`presets.ClearSelection()` silently removes the highlight after a
 manual adjustment, allowing the same preset to be selected again.
 
 The [Korvo home example](../examples/home_korvo.bmx) uses simulated values.

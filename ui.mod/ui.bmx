@@ -4012,7 +4012,7 @@ Type TUITabView Extends TUIContainer Final
 	End Rem
 	Field selectionHandler(tabView:TUITabView)
 	Private
-	Field tabsBelow:Int, tabMinimumHeight:Int
+	Field tabsBelow:Int, tabMinimumHeight:Int, fixedTabHeight:Int
 
 	Public
 	Rem
@@ -4057,6 +4057,15 @@ Type TUITabView Extends TUIContainer Final
 	Method SetTabsAtBottom(value:Int = True, minimumHeight:Int = 0)
 		tabsBelow = value
 		tabMinimumHeight = Max(0,minimumHeight)
+		_RequestLayout()
+	End Method
+
+	Rem
+	bbdoc: Sets an exact selector row height in pixels, or zero for automatic measurement.
+	about: Overrides the minimum touch height. Allow enough room for all tab styles and icons.
+	End Rem
+	Method SetTabHeight(pixels:Int)
+		fixedTabHeight = Max(0,pixels)
 		_RequestLayout()
 	End Method
 
@@ -4130,7 +4139,10 @@ Type TUITabView Extends TUIContainer Final
 			headerWidth :+ itemWidth
 			If itemHeight > headerHeight Then headerHeight = itemHeight
 		Next
-		If tabButtons.Length Then headerHeight = Max(headerHeight,tabMinimumHeight)
+		If tabButtons.Length Then
+			headerHeight = Max(headerHeight,tabMinimumHeight)
+			If fixedTabHeight Then headerHeight = fixedTabHeight
+		End If
 		If tabButtons.Length > 1 Then headerWidth :+ gap * (tabButtons.Length - 1)
 		Local pageWidth:Int
 		Local pageHeight:Int
@@ -4179,14 +4191,20 @@ Type TUITabView Extends TUIContainer Final
 		Local contentWidth:Int = Max(Width() - paddingLeft - paddingRight, 0)
 		Local contentHeight:Int = Max(Height() - paddingTop - paddingBottom, 0)
 		Local headerHeight:Int
-		For Local button:TUITabButton = EachIn tabButtons
-			Local itemWidth:Int
-			Local itemHeight:Int
-			button.PreferredSize(contentWidth, contentHeight, itemWidth, itemHeight)
-			If itemHeight > headerHeight Then headerHeight = itemHeight
-		Next
 		Local buttonCount:Int = tabButtons.Length
-		If buttonCount Then headerHeight = Min(contentHeight,Max(headerHeight,tabMinimumHeight))
+		If buttonCount Then
+			If fixedTabHeight Then
+				headerHeight = Min(contentHeight,fixedTabHeight)
+			Else
+				For Local button:TUITabButton = EachIn tabButtons
+					Local itemWidth:Int
+					Local itemHeight:Int
+					button.PreferredSize(contentWidth, contentHeight, itemWidth, itemHeight)
+					If itemHeight > headerHeight Then headerHeight = itemHeight
+				Next
+				headerHeight = Min(contentHeight,Max(headerHeight,tabMinimumHeight))
+			End If
+		End If
 		Local barY:Int = contentY
 		If tabsBelow Then barY :+ contentHeight-headerHeight
 		Local buttonWidth:Int
@@ -5448,13 +5466,37 @@ End Type
 Rem
 bbdoc: Horizontal single-selection control divided into equal labeled segments.
 about: SetSelectedIndex changes selection silently. Pointer and focused changes
-invoke the callback and emit EVENT_UISELECTIONCHANGED.
+invoke the callback and emit EVENT_UISELECTIONCHANGED. Pointer feedback
+follows the touched segment. Selection commits on release inside the control.
 End Rem
 Type TUISegmentedControl Extends TUIWidget Final
 	Private
 	Field itemIcons:TUILabel[]
 	Field itemNames:String[] = New String[0]
 	Field selectedIndex:Int = -1
+	Field pointerIndex:Int = -1
+
+	' Match the half-open hit intervals even when the width is not divisible by the count.
+	Method SegmentEdge:Int(index:Int)
+		Local count:Int = itemNames.Length
+		Return uiX + Int((Long(index)*uiWidth+count-1)/count)
+	End Method
+
+	Method InvalidateSegment(index:Int)
+		If index < 0 Or index >= itemNames.Length Then Return
+		_InvalidateArea(SegmentEdge(index),uiY,SegmentEdge(index+1),uiY+uiHeight)
+	End Method
+
+	Method TrackSegment(x:Int,y:Int)
+		Local index:Int = -1
+		If itemNames.Length And Contains(x,y) Then index = Int(Long(x-uiX)*itemNames.Length/uiWidth)
+		If index = pointerIndex Then Return
+		If pressed Then
+			InvalidateSegment(pointerIndex)
+			InvalidateSegment(index)
+		End If
+		pointerIndex = index
+	End Method
 	Field selectionHandler(control:TUISegmentedControl)
 
 	Public
@@ -5531,8 +5573,8 @@ Type TUISegmentedControl Extends TUIWidget Final
 	End Rem
 	Method ClearSelection()
 		If selectedIndex < 0 Then Return
+		InvalidateSegment(selectedIndex)
 		selectedIndex = -1
-		_Invalidate()
 	End Method
 
 	Rem
@@ -5546,7 +5588,6 @@ Type TUISegmentedControl Extends TUIWidget Final
 	Method DefaultStyle:TUIStyle() Override
 		If Context() And Context().Theme() Then
 			If Not Enabled() Then Return Context().Theme().controlDisabled
-			If Pressed() Then Return Context().Theme().controlPressed
 			Return Context().Theme().control
 		End If
 		Return Super.DefaultStyle()
@@ -5580,30 +5621,37 @@ Type TUISegmentedControl Extends TUIWidget Final
 		Local style:TUIStyle = DefaultStyle()
 		If uiStyle Then style = uiStyle
 		Local active:TUIStyle = style
-		If Context() And Context().Theme() And Enabled() Then active = Context().Theme().controlActive
+		Local down:TUIStyle
+		If Context() And Context().Theme() And Enabled() Then
+			active = Context().Theme().controlActive
+			If Pressed() Then down = Context().Theme().controlPressed
+		End If
 		style.FillBackground(graphics, X(), Y(), Width(), Height(), style.cornerRadius)
 		If itemNames.Length = 0 Then Return
 		Local count:Int = itemNames.Length
 		For Local index:Int = 0 Until count
-			Local partX:Int = X() + (index*Width()+count-1)/count
-			Local partRight:Int = X() + ((index+1)*Width()+count-1)/count
-			If index = selectedIndex Then
-				active.FillBackground(graphics, partX, Y(), partRight - partX, Height())
+			Local partX:Int = SegmentEdge(index)
+			Local partRight:Int = SegmentEdge(index+1)
+			Local captionStyle:TUIStyle = style
+			If down And index = pointerIndex Then
+				captionStyle = down
+			Else If index = selectedIndex Then
+				captionStyle = active
 			End If
+			If captionStyle <> style Or index = selectedIndex Then ..
+				captionStyle.FillBackground(graphics, partX, Y(), partRight - partX, Height())
 			If index > 0 Then
 				graphics.SetColorValue(style.border)
 				graphics.DrawLine(partX, Y(), partX, Y() + Height() - 1)
 			End If
 			If itemIcons And index < itemIcons.Length And itemIcons[index] Then
-				Local captionStyle:TUIStyle = style
-				If index = selectedIndex Then captionStyle = active
 				itemIcons[index]._DrawCaptionAt(graphics,captionStyle,itemNames[index],True,False,partX,Y(),partRight-partX,Height())
 			ElseIf style.font Then
 				Local text:String = itemNames[index]
 				Local textWidth:Int = style.font.TextWidth(text, style.fontScale)
 				Local textHeight:Int = style.font.LineHeight() * style.fontScale
 				graphics.SetFont(style.font)
-				If index = selectedIndex Then graphics.SetColorValue(active.foreground) Else graphics.SetColorValue(style.foreground)
+				graphics.SetColorValue(captionStyle.foreground)
 				graphics.DrawText(text, partX + (partRight - partX - textWidth) / 2, ..
 					Y() + (Height() - textHeight) / 2, style.fontScale)
 			End If
@@ -5615,6 +5663,24 @@ Type TUISegmentedControl Extends TUIWidget Final
 	End Method
 
 	Public
+	Method _SetPressed(value:Int) Override
+		value = value <> 0
+		If pressed <> value Then InvalidateSegment(pointerIndex)
+		pressed = value
+		If Not pressed Then pointerIndex = -1
+	End Method
+
+	Method _BeginPointer:Int(x:Int, y:Int) Override
+		TrackSegment(x,y)
+		Return True
+	End Method
+
+	Method _TrackPointer:Int(x:Int, y:Int) Override
+		TrackSegment(x,y)
+		' Keep normal hit testing, scroll cancellation and re-entry in the input adapter.
+		Return False
+	End Method
+
 	Method _ActivateFocused:Int() Override
 		_Activate()
 		Return True
@@ -5659,15 +5725,17 @@ Type TUISegmentedControl Extends TUIWidget Final
 	Rem
 	bbdoc: Updates segment selection with optional observer notification.
 	param: Desired segment index.
-	param: True to invoke the callback and emit EVENT_UISELECTIONCHANGED.
+	param: True to invoke the callback and emit EVENT_UISELECTIONCHANGED. Pointer feedback
+follows the touched segment. Selection commits on release inside the control.
 	End Rem
 	Method _SetSelectedIndex(value:Int, notify:Int)
 		If itemNames.Length = 0 Then value = -1
 		If value < 0 And itemNames.Length > 0 Then value = 0
 		If value >= itemNames.Length Then value = itemNames.Length - 1
 		If selectedIndex = value Then Return
+		InvalidateSegment(selectedIndex)
 		selectedIndex = value
-		_Invalidate()
+		InvalidateSegment(selectedIndex)
 		If notify Then
 			If selectionHandler Then selectionHandler(Self)
 			EmitEvent(CreateEvent(EVENT_UISELECTIONCHANGED, Self, selectedIndex))

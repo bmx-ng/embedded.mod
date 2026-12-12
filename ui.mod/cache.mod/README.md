@@ -62,6 +62,50 @@ keep ordinary rendering. Use the existing partial context for strip or tile
 rendering. The [Korvo example](../../examples/home_korvo.bmx) shows how to
 cache one retained tab while leaving the other pages and tab bar uncached.
 
+## Update part of a snapshot
+
+A page can change several times while hidden. If you know exactly which
+pixels differ between the **stored** revision and the requested one,
+register a patch handler. For example, when the only change is a fixed
+status area inside a page, use its screen coordinates after layout.
+
+```blitzmax
+Function StatusDamage:Int(entry:TUIRegionCache, previous:Long, current:Long)
+    ' The high bits identify the layout and all content except the status.
+    If (previous Shr 8) <> (current Shr 8) Then Return False
+    entry.PatchRect(24,40,160,32)
+    Return True
+End Function
+
+snapshot.SetPatchHandler(StatusDamage)
+```
+
+The callback runs for an eligible exact repaint with a different nonnegative
+key and unchanged outer bounds. It must only describe damage. Include the
+old and new footprints, backgrounds, and anything affected by reflow.
+Return False if uncertain. An empty list, more than four rectangles, or
+a rectangle outside the snapshot triggers the usual complete repaint.
+Call `SetPatchHandler(Null)` to disable incremental updates.
+
+By default the UI replays the normal scene clipped to each patch. For
+an isolated leaf you can pass a widget as the fifth argument to
+`PatchRect()`. This calls only that widget's `Draw()` inside the clip.
+Use it only if the widget can replace all changed pixels by itself.
+It skips ancestor backgrounds, children, borders drawn by the context,
+overlapping siblings and overlays. Use the default for transparent
+content or when removing a widget. The Home example repaints a caption
+on an opaque gradient and the changing end of a solid progress bar.
+
+Each update restores the previous snapshot, paints the rectangles in order
+and replaces their affected **whole rows** in the existing compressed
+storage. The four rectangle slots and painter references are fixed per
+entry. No second snapshot or per-update allocation is required. If a band
+cannot fit, the remaining patches still draw and the entry becomes empty.
+`PatchCount()` counts incremental renders, including those that overflow.
+`OverflowCount()` records failed encodes. Exact unchanged hits and full
+misses remain separate. Patching changes rendering work, while presentation
+still covers the original dirty area.
+
 ## Defer back-buffer copying
 
 ```blitzmax
