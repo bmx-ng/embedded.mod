@@ -71,6 +71,7 @@ see [AiP31068L character LCDs](#aip31068l-character-lcds).
 | [`Embedded.Drivers.Displays.JD9853`](#jd9853-spi-colour-displays) | SPI | RGB565 | 240x296 panel preset |
 | [`Embedded.Drivers.Displays.JD79660`](#jd79660-spi-four-colour-e-paper) | SPI | RGB565 | Waveshare 1.54-inch e-Paper (G) V1 preset |
 | [`Embedded.Drivers.Displays.SSD1681`](#ssd1681-spi-three-colour-e-paper) | SPI | RGB565 | Waveshare 1.54-inch e-Paper (B) V2 preset |
+| [`Embedded.Drivers.Displays.SSD1683`](#ssd1683-spi-monochrome-e-paper) | SPI | Mono1 | WeAct Studio 4.2-inch 400x300 black and white preset |
 | [`Embedded.Drivers.Displays.NV3030B`](#nv3030b-spi-colour-displays) | SPI | RGB565 | Waveshare 1.5-inch rounded 240x280 IPS preset |
 
 All concrete drivers implement `TDisplay`, so Graphics2D and UI code remains
@@ -750,6 +751,68 @@ The diagnostic completed its refresh and entered deep sleep after
 22.6 seconds. At orientation zero the image is upside down relative
 to the board's printed label. Set `config.orientation = DisplayOrientation180`
 before creating the display to align the image with the label.
+
+### SSD1683 SPI monochrome e-paper
+
+`TSSD1683Config.WeAct42BW()` describes the WeAct Studio 4.2-inch
+400x300 black and white module. The [E042A87 datasheet](https://raw.githubusercontent.com/WeActStudio/WeActStudio.EpaperModule/master/Doc/4.2%20Inch%20Black%26Write/%E8%8B%B1%E7%91%9E%E8%BE%BEE042A87%EF%BC%88BW%EF%BC%89.pdf)
+identifies the controller. The preset follows WeAct's
+[reference code](https://raw.githubusercontent.com/WeActStudio/WeActStudio.EpaperModule/master/Doc/4.2%20Inch%20Black%26Write/4D2_BW_400X300_1683_UT%20From%20MCU.c)
+for gate direction and border settings. The preset writes rows from 0 to 299
+instead of counting down as in the solid-fill example, which mirrored text
+vertically on the WeAct panel.
+
+Graphics2D draws directly into a 15,000-byte Mono1 buffer. Each row
+contains 50 bytes, most significant bit first, with set bits for white.
+By default a presentation resets the controller, writes the full image, waits for
+active-high BUSY to clear and puts the panel into deep sleep. Batch
+changes before presenting.
+
+For repeated updates, set `config.partialUpdates = True` before creating
+the display. Enable `SetDirtyTracking()` after binding the framebuffer.
+Draw the initial scene and call `Present()`. Erase and redraw changed
+content in the same buffer and call `PresentDirty()`. The driver expands
+the bounding rectangle to whole bytes and refreshes once using the built-in
+waveform. It synchronizes both controller RAM banks after each update.
+The first presentation, a full-screen request or a retry after a transfer
+failure uses a full refresh. Use `Present()` to clear accumulated ghosting.
+Call `display.DeepSleep()` when finished. The next presentation rebuilds
+the reference with a full refresh.
+
+The [counter test](../tests/hardware/display/ssd1683_p4_nano_partial.bmx)
+uses the same wiring and build options as the static diagnostic. On the
+ESP32-P4-NANO, the initial 0 took 4,987 ms and digits 1 through 9 took
+676–684 ms each at 2 MHz. These times include SPI transfers and the BUSY
+wait. On the WeAct Studio 4.2-inch 400x300 monochrome module, each new
+digit was clear with no visible ghosting or other obvious artifacts across
+the nine partial updates. The test leaves 9 visible and requests deep sleep.
+
+The [one-shot diagnostic](../tests/hardware/display/ssd1683_p4_nano_bringup.bmx)
+uses the ESP32-P4-NANO P1 header at 2 MHz SPI, mode 0.
+
+| WeAct | Nano | P1 pin |
+| --- | --- | --- |
+| BUSY | GPIO5 | 11 |
+| RES | GPIO33 | 24 |
+| D/C | GPIO32 | 23 |
+| CS | GPIO22 | 16 |
+| SCL (clock) | GPIO20 | 13 |
+| SDA (MOSI) | GPIO21 | 15 |
+| GND | GND | 6 |
+| VCC | 3V3 | 1 |
+
+Leave GPIO23 unwired. The SPI setup reserves it for receive.
+Build with
+`bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano -heap-region psram -heap 512k tests/hardware/display/ssd1683_p4_nano_bringup.bmx`.
+After the refresh, check the TOP label, black swatch on the left,
+white swatch on the right, two borders, fine stripes and clipped edge marks.
+
+The WeAct Studio 4.2-inch 400x300 black and white module passed this
+diagnostic on the ESP32-P4-NANO with the P1 wiring above at 2 MHz SPI.
+At orientation zero, the text was upright and TOP matched the factory
+image's top edge. Both swatches, borders, stripes and edge marks appeared
+as expected. The full presentation, including setup and entry into deep
+sleep, took 4,951 ms.
 
 ### AXS15231B QSPI colour LCDs
 
