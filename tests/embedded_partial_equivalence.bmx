@@ -743,6 +743,79 @@ Function CheckAdaptiveWorkspace(format:Int, rotation:Int)
 	If memory[1] <> 99 Or memory[bytes+2] <> 77 Then RuntimeError "Adaptive workspace overrun"
 End Function
 
+Function CheckViewText(fmt:Int)
+	Local actual:TDisplayBuffer = TDisplayBuffer.Create(57,45,fmt)
+	Local expected:TDisplayBuffer = TDisplayBuffer.Create(57,45,fmt)
+	Local g:TEmbedded2DContext = TEmbedded2DContext.Create(actual)
+	Local ref:TEmbedded2DContext = TEmbedded2DContext.Create(expected)
+	actual.Clear($174d71)
+	expected.Clear($174d71)
+	' The second view extends outside the first. Its (0,0) maps to (3,11).
+	If Not g.BeginView(8,6,42,34) Or Not g.BeginView(-5,5,54,33) Then RuntimeError "Text views"
+	g.SetViewport(2,3,50,30)
+	ref.SetViewport(8,14,42,26)
+	g.SetOrigin(-2,1)
+	ref.SetOrigin(1,12)
+	For Local ctx:TEmbedded2DContext = EachIn [g,ref]
+		ctx.SetFont(TIconsFontAwesome6.Font())
+		ctx.SetColorValue($e68941)
+		If ctx.DrawText(TIconsFontAwesome6.ICON_GEAR,1,-5,2) <> 49 Then RuntimeError "Translated pen"
+		ctx.SetFont(Spleen5x8Font())
+		ctx.SetColorValue($ffffff)
+		If ctx.DrawText("Hello",4,1,2) <> 54 Then RuntimeError "Translated label"
+		If ctx.DrawTextBox("A B C",3,17,50,16,TextAlignCenter,2) <> 1 Then RuntimeError "Translated box"
+	Next
+	g.EndView()
+	g.EndView()
+	Compare(actual,expected)
+End Function
+
+Type TNavigationDisplay Extends TAssembledDisplay
+	Method Width:Int() Override
+		Return 157
+	End Method
+	Method Height:Int() Override
+		Return 143
+	End Method
+End Type
+
+Function BuildNavigation:TUITabView(ui:TUIContext)
+	Local font:TBitmapFont = TIconsFontAwesome6.Font()
+	Local tabs:TUITabView = ui.Root().TabView()
+	tabs.SetGrow()
+	tabs.SetTabsAtBottom(True,52)
+	Local page:TUITabPage = tabs.Page("Home",font,TIconsFontAwesome6.ICON_HOUSE)
+	Local tile:TUIButton = page.Button("Wi-Fi")
+	tile.SetIconGlyph(font,TIconsFontAwesome6.ICON_WIFI,UIIconAbove,3,$ffd030,2)
+	Local settings:TUITabPage = tabs.Page("Settings",font,TIconsFontAwesome6.ICON_GEAR,UIIconBelow)
+	Local choices:TUISegmentedControl = settings.SegmentedControl()
+	choices.AddItem("Off")
+	choices.AddItem("On",font,TIconsFontAwesome6.ICON_BELL,UIIconBelow)
+	choices.AddItem("Auto")
+	choices.SetSelectedIndex(1)
+	Return tabs
+End Function
+
+Function CheckNavigationReplay(adaptive:Int, fmt:Int)
+	Local d:TNavigationDisplay = New TNavigationDisplay
+	d.output = TDisplayBuffer.Create(d.Width(),d.Height(),fmt)
+	Local theme:TUITheme = TUITheme.Dark(Spleen5x8Font())
+	Local ref:TUIContext = TUIContext.CreateDisplayOnlyWithBuffer(TDisplayBuffer.Create(d.Width(),d.Height(),fmt),Null,theme)
+	Local partial:TUIContext = TPartialUIContext.CreatePartial(d,7,theme,1,adaptive)
+	Local a:TUITabView = BuildNavigation(ref), b:TUITabView = BuildNavigation(partial)
+	For Local phase:Int = 0 To 3
+		For Local tabs:TUITabView = EachIn [a,b]
+			If phase = 2 Then tabs.SetTabsAtBottom(False)
+			If phase = 1 Then tabs.SetSelectedIndex(1)
+			If phase = 3 Then tabs.SetSelectedIndex(0)
+		Next
+		ref.InvalidateAll()
+		ref.Render()
+		If partial.Present() <= 0 Then RuntimeError "Navigation tile replay"
+		Compare(d.output,ref.frame)
+	Next
+End Function
+
 Function CheckIconReplay(adaptive:Int,fmt:Int)
 	Local d:TAssembledDisplay = New TAssembledDisplay
 	d.output = TDisplayBuffer.Create(39,27,fmt)
@@ -1109,7 +1182,12 @@ CheckRotatedFocus()
 For Local angle10:Int = EachIn [0, 370, 900, -1230]
 	CheckRotatedSliderDamage(angle10)
 Next
+For Local format:Int = EachIn [DisplayPixelFormatRGB565,DisplayPixelFormatRGB565BE,DisplayPixelFormatMono1,DisplayPixelFormatRGB888]
+	CheckViewText(format)
+Next
 For Local mode:Int = 0 To 1
+	CheckNavigationReplay(mode,DisplayPixelFormatRGB565)
+	CheckNavigationReplay(mode,DisplayPixelFormatMono1)
 	CheckIconReplay(mode,DisplayPixelFormatRGB565)
 	CheckIconReplay(mode,DisplayPixelFormatMono1)
 Next

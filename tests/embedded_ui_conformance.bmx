@@ -12,6 +12,7 @@ Import Embedded.Drivers.Display.Fonts.Spleen.Size5x8
 Import Embedded.Drivers.Touch
 Import Embedded.UI
 Import Embedded.UI.Interactive
+Import Embedded.UI.Icons
 
 Type TFakeTouch Extends TTouchDevice
 	Field count:Int
@@ -47,6 +48,7 @@ End Type
 ' contexts and input adapters dispatch through widget hooks instead of a
 ' closed list of concrete controls.
 Type TCustomInteractionWidget Extends TUIWidget
+	Field measures:Int
 	Field focusedActivations:Int
 	Field adjustments:Int
 	Field pointerBegins:Int
@@ -60,6 +62,7 @@ Type TCustomInteractionWidget Extends TUIWidget
 	End Method
 
 	Method PreferredSize(availableWidth:Int, availableHeight:Int, width:Int Var, height:Int Var) Override
+		measures :+ 1
 		width = 48
 		height = 28
 	End Method
@@ -291,6 +294,29 @@ Function RunCustomInteractionTests(touch:TFakeTouch)
 	PollSystem()
 	Check(custom.pointerEnds = 1 And custom.pointerActivations = 1 And Not custom.Pressed(), ..
 		"custom widget did not receive pointer release and activation")
+	' Growth determines only the main axis. A centred child still needs its
+	' natural cross-axis size, while a stretched child needs no measurement.
+	custom.SetGrow()
+	custom.SetAlign(UIAlignCenter)
+	customUI.Layout()
+	Check(custom.Width() = 48 And custom.Height() = 60 And custom.X() = 36,"Growing centred column child")
+	custom.SetAlign(UIAlignStretch)
+	custom.measures = 0
+	customUI.Layout()
+	Check(custom.Width() = 120 And custom.Height() = 60 And custom.measures = 0,"Stretched column child")
+	custom.SetVisible(False)
+	Local row:TUIRow = customUI.Root().Row()
+	row.SetGrow()
+	Local cell:TCustomInteractionWidget = New TCustomInteractionWidget
+	row.Add(cell)
+	cell.SetWidth(UILayoutFill)
+	cell.SetAlign(UIAlignCenter)
+	customUI.Layout()
+	Check(cell.Width() = 120 And cell.Height() = 28 And cell.Y() = 16,"Growing centred row child")
+	cell.SetHeight(UILayoutFill)
+	cell.measures = 0
+	customUI.Layout()
+	Check(cell.Width() = 120 And cell.Height() = 60 And cell.measures = 0,"Fill-sized row child")
 	customUI.Close()
 End Function
 
@@ -322,6 +348,21 @@ Function RunTabTests(touch:TFakeTouch)
 	Check(selectionChangeCount = navigationSelectionStart + 1 And ..
 		selectionEventSource = tabs And selectionEventIndex = 1, ..
 		"tab selection did not emit its semantic event")
+	tabs.SetHeight(160)
+	tabs.SetTabsAtBottom(True,68)
+	Check(tabs.TabButtonAt(0).SetIconGlyph(TIconsFontAwesome6.Font(),TIconsFontAwesome6.ICON_HOUSE,UIIconAbove),"Tab glyph")
+	navigationUI.Present()
+	Local home:TUITabButton = tabs.TabButtonAt(0)
+	Check(home.Y()+home.Height() = tabs.Y()+tabs.Height() And home.Height() = 68,"Bottom tab height")
+	Check(networkPage.Y() = tabs.Y() And networkPage.Y()+networkPage.Height() < home.Y(),"Tab overlaps page")
+	touch.x = home.X()+home.Width()/2
+	touch.y = home.Y()+home.Height()-2
+	touch.count = 1
+	PollSystem()
+	touch.count = 0
+	PollSystem()
+	PollSystem()
+	Check(tabs.SelectedIndex() = 0 And generalPage.Visible() And selectionChangeCount = navigationSelectionStart+2,"Bottom tab tap")
 	navigationUI.Close()
 End Function
 

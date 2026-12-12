@@ -1830,3 +1830,196 @@ driver with a recording SPI transport. Both generated 42 physical rows and
 rows with changed pixels for the reading and 41 for the alarm. The bottom
 divider was already lit. These counts distinguish damage-based submission
 from the smaller payload a row-difference transport could send.
+
+### Korvo home navigation
+
+Set `RunBenchmark` in [home_korvo.bmx](../../examples/home_korvo.bmx) to True.
+Build from embedded.mod with the same ESP-IDF performance configuration
+described in the Korvo dashboard section above.
+
+```sh
+../../bin/bmk-esp32ulp makeapp -r -board esp32_s31_korvo_1 \
+    -heap-region psram -heap 512k -o /tmp/home-korvo.bin examples/home_korvo.bmx
+```
+
+The example injects taps on the Lights tile, Home tab and Night segment
+before measuring six cycles through the four pages and then 24 brightness
+steps from 80% to 8%. The second workload changes only the progress bar.
+The runs use the two RGB565 scanout buffers on the 800 × 480 S31 Korvo-1.
+Serial output is outside the measured loops. Means at `-O2` with the
+example's 90% full-frame threshold were as follows.
+
+| Update | Submitted pixels | Change and render | Total including presentation |
+| --- | ---: | ---: | ---: |
+| Tab selection | 258,408 | 107.09 ms | 141.38 ms |
+| Brightness bar | 424 | 2.14 ms | 27.67 ms |
+
+Pixel counts come from Graphics2D dirty regions before presentation. They
+exclude internal driver copies. Total time includes collecting the region
+counts. The navigation result averages three detail pages and the more
+complex home page. It measures programmatic page switches, excluding touch
+latency. The test returns to the interactive dashboard after both runs.
+
+#### Navigation profile and glyph rendering
+
+A matched rerun used the same verification harness with the renderer from
+`5ce7b84` and with translated text and layout optimizations. Both builds
+used ESP-IDF performance optimization (`-O2`), 512 KiB managed PSRAM and
+the same two scanout buffers. The earlier 107.09 ms sample above did not
+repeat exactly. Use the paired measurements below for the speedup.
+
+| 24-update mean | Original | Optimized |
+| --- | ---: | ---: |
+| Page change through render | 89.528 ms | 20.442 ms |
+| Page change through presentation | 126.079 ms | 55.451 ms |
+| Submitted pixels per switch | 258,408 | 258,408 |
+| Brightness bar through render | 2.142 ms | 2.185 ms |
+| Brightness bar through presentation | 27.674 ms | 27.672 ms |
+
+Separate instrumented runs timed selection, layout, rendering and the glyph
+calls inside icon captions. The icon and caption entries below cover just
+those DrawText calls. Remaining work includes backgrounds, gradients,
+controls, ordinary labels, clip setup and traversal. Timers were removed
+for the measurements above.
+
+| Mean per page change (ms) | Original | Optimized |
+| --- | ---: | ---: |
+| Selection | 0.78 | 0.76 |
+| Layout | 7.20 | 2.93 |
+| Icon glyphs | 60.15 | 1.23 |
+| Caption text | 9.76 | 1.35 |
+| Remaining rendering | 15.58 | 15.39 |
+| Total through render | 93.46 | 21.66 |
+
+| Destination | Original profiled ms | Optimized profiled ms | RGB565 FNV-1a |
+| --- | ---: | ---: | ---: |
+| Lights | 45.79 | 17.38 | 3486032602 |
+| Heating | 48.21 | 18.75 | 1583901419 |
+| Audio | 46.76 | 16.67 | 4139559533 |
+| Home | 233.07 | 33.84 | 4062444581 |
+
+Home alone spent 178 ms on icons before optimization. Caption views with
+a translated origin used mapped per-pixel coverage and individual fills
+for set bits in monochrome glyphs. Graphics2D now translates the pen and
+viewport once per string for addressable, unrotated views. Partial buffers
+also forward coverage masks into the current raster window. Growing children
+whose cross axis stretches can skip measurement during row and column layout.
+
+The original verification pass forced one full redraw per page and hashed
+all 768,000 bytes before each swap. It then checked 24 incremental switches
+against those references outside the timing loops.
+Both builds reported `HOME,verified=24` and the same four hashes. These
+are framebuffer checks, independent of the physical panel.
+
+#### Continuous page navigation on the Korvo
+
+The same `RunBenchmark` switch runs the [navigation profile](home_navigation_profile.bmx).
+Each mode warms up with one complete cycle, then selects Lights, Heating,
+Audio and Home continuously. The driver hooks time the frame-completion
+semaphore and the preservation copy separately. The VSYNC interrupt counter
+measures cadence independently of both timers. A missed refresh means more
+than one VSYNC between consecutive completions. The `PAGE` columns are page
+index, mean render, mean wait, mean copy, mean total, elapsed refreshes,
+maximum render and maximum refresh interval. Times use microseconds.
+Total cadence includes the loop and counter overhead. No serial output or
+hashing occurs in the timed loop.
+
+The original demo context (now [Embedded.UI.Cache](../../ui.mod/cache.mod/README.md)) exclusively owns the
+Korvo's two RGB565 buffers. The regular path still synchronizes both after
+every swap. The original deferred path only applies when one submitted rectangle
+exactly matches the page body and there is other damage. It swaps at frame
+completion, immediately copies the other regions and remembers the scanout
+pointer. Before the next draw, it either replaces the entire stale rectangle
+or copies it from the active frame. This saves a 760 × 300 RGB565 copy during
+consecutive switches. A subsequent small update can still pay that cost.
+Read the rendered pixels before the swap. The released back buffer alone
+isn't a current snapshot until repaired. No driver or general UI semantics
+change.
+
+The second optimization stores only the Home body as RGB565 runs, with a
+24 KiB managed allocation and a 21,092-byte initial payload. The cache key
+covers the demo's three device values, animated level and scene selection.
+It assumes a fixed theme and layout. It bypasses pressed states, content
+focus, overlays and partial paints. A changed key triggers paint and a fresh
+encode. An image exceeding the budget falls back to drawing. Setting
+`HomeCacheBytes` to zero disables storage. Cache misses can take an extra
+refresh. The profile measures steady programmatic switching with unchanged
+values, excluding touch acquisition and warmup.
+
+At `-O2` the final run measured the following means in milliseconds.
+The original 24-update loop in the same firmware took 23.55 ms to render
+and 56.63 ms overall. The continuous profile below starts after warmup.
+
+| Path | Render | Frame wait | Copy | Other submission | Cadence | Missed / switches |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Standard | 23.48 | 19.30 | 11.73 | 1.98 | 56.51 | 24 / 24 |
+| Deferred page copy | 23.50 | 7.95 | 1.65 | 2.20 | 35.32 | 6 / 24 |
+| Deferred plus Home cache | 20.17 | 4.22 | 1.66 | 2.19 | 28.25 | 0 / 240 |
+
+The two selector rectangles average 30,408 pixels instead of 258,408
+pixels for the selectors and body. Without the cache, returning to Home
+took 35.89 ms of rendering and missed one refresh every fourth switch.
+With 60 Home hits the longest Home render was 22.07 ms. The panel counted
+240 refreshes over 6.781 seconds. Its frame-completion wait absorbs the
+time left before the swap, so reducing copy or drawing time does not
+translate linearly to faster presentation. The first probe of the standard
+path measured 22.42 ms waiting and 11.73 ms preserving. Wait times vary
+with the point in the refresh cycle when drawing finishes.
+
+The separate verification pass now checks `NavigationSamples` switches
+(default 240). All 240 matched the four original full-render hashes above.
+The changed-state test adjusts brightness, returns Home, changes the bar
+after a swap and restores Day. It checks those frames against forced full
+renders, exercising both cache invalidation and the deferred repair path.
+
+#### Shared cache and deferred preservation
+
+The Korvo example now uses [Embedded.UI.Cache](../../ui.mod/cache.mod/README.md)
+with one 24 KiB registration and a 100,000-pixel deferral threshold. The
+context defers the largest qualifying submitted rectangle independently
+of tab layout or cache registration. It checks eligibility once per render.
+The ESP32 RGB driver confirms ownership of the two-buffer raster. No other
+driver needs to opt in for ordinary cached rendering.
+
+| Shared context at -O2 | Render (ms) | Wait (ms) | Copy (ms) | Cadence (ms) | Missed / switches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Neither option | 22.23 | 20.90 | 11.73 | 56.51 | 24 / 24 |
+| Deferred only | 22.28 | 9.49 | 1.56 | 35.32 | 6 / 24 |
+| Deferred and cached | 19.21 | 5.50 | 1.57 | 28.25 | 0 / 240 |
+
+The continuous loop took 6,780,614 microseconds over 240 VSYNC intervals.
+All 60 Home returns hit the 21,092-byte snapshot. The longest Home render
+was 21.52 ms. The independent replay printed `HOME,verified=240` and
+`HOME,changes=PASS`. Lights, Heating, Audio and Home retained the original
+hashes 3486032602, 1583901419, 4139559533 and 4062444581 respectively.
+The steady cadence applies to this warmed workload. Changing the key,
+rebuilding a snapshot or restoring a deferred page for a smaller update
+can take longer.
+
+#### Changing Home between visits
+
+The benchmark also runs two 240-switch sequences with deferred preservation
+enabled. While Audio is still selected, it changes brightness just before
+each return to Home. Warmup ends at 10%. The 60 measured visits progress
+from 11% to 70%. Home render time includes the ordinary brightness callback,
+setting the bar to its settled value, selecting the page and rendering it.
+Each sequence visits Lights, Heating, Audio and Home in that order.
+
+| Korvo at -O2 | Home render | Home wait | Home total | Mean across pages | VSYNCs / switches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unchanged, cached | 21.35 ms | 3.13 ms | 28.10 ms | 28.25 ms | 240 / 240 |
+| Changing, cache disabled | 34.32 ms | 18.55 ms | 56.66 ms | 35.32 ms | 300 / 240 |
+| Changing, cache enabled | 44.86 ms | 7.93 ms | 56.35 ms | 35.32 ms | 300 / 240 |
+
+Both changing runs needed two refreshes for every Home return and one
+for each other switch. Rebuilding the whole snapshot added 10.54 ms to
+Home rendering on average. Drawing Home alone already exceeded the 28.25 ms
+interval. The 24 KiB cache recorded 60 misses, zero hits and zero overflows.
+The last snapshot used 21,044 bytes.
+
+Outside the timing loop, the benchmark records a full-frame hash for each
+switch with caching and deferred preservation disabled and a forced full
+repaint. It then repeats the sequence with both enabled and normal damage
+tracking. All 240 changed-workload frames matched their corresponding
+references (`HOME,changing_verified=240`). The unchanged replay also
+matched all 240 frames against the original four page hashes.
