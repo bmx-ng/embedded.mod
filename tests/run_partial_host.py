@@ -10,7 +10,7 @@ modules = ("drivers.mod/display.mod/display", "drivers.mod/display.mod/font.mod/
            "graphics2d.mod/partial.mod/partial", "ui.mod/partial.mod/partial", "ui.mod/rotation.mod/rotation",
            "drivers.mod/touch.mod/touch", "ui.mod/controls.mod/controls", "ui.mod/interactive.mod/interactive",
            "drivers.mod/display.mod/fonts.mod/spleen.mod/size5x8.mod/size5x8",
-           "ui.mod/dashboard.mod/dashboard", "ui.mod/entry.mod/entry",
+           "ui.mod/icons.mod/icons", "ui.mod/dashboard.mod/dashboard", "ui.mod/entry.mod/entry",
            "graphics2d.mod/sprite.mod/sprite", "graphics2d.mod/commands.mod/commands")
 # A temporary namespace enables just the portable modules on desktop. The actual
 # BRL runtime and standard I/O must retain their normal desktop build conditions.

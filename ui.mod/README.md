@@ -814,3 +814,31 @@ one touch target per digit plus the two adjustment buttons.
 adjustment that changes the value calls `OnChange()` and emits
 `EVENT_UIVALUECHANGED` with the new scaled integer.
 [Runnable Korvo tuning control](../tests/touch_spinbox.bmx).
+
+## Named icon glyphs
+
+Buttons, list items and labels (including `header.TitleLabel()`) accept a
+single glyph from a separate bitmap font. The optional
+[Embedded.UI.Icons](icons.mod/README.md) module supplies 12 Font Awesome
+Free Solid icons. Import it only where needed.
+
+```blitzmax
+Import Embedded.UI.Icons
+
+' Inside the UI setup, after creating ui
+Local icons:TBitmapFont = TIconsFontAwesome6.Font()
+Local settings:TUIButton = ui.Root().Button("Settings")
+settings.SetIconGlyph(icons, TIconsFontAwesome6.ICON_GEAR)
+Local signal:TUILabel = ui.Root().Label("Connected")
+signal.SetIconGlyph(icons, TIconsFontAwesome6.ICON_WIFI, True, 8, $40e090)
+```
+
+`SetIconGlyph(font, glyph, trailing, gap, tint)` uses the current caption
+foreground by default, including state changes. The default position is
+leading with a four-pixel gap. An empty caption has no gap. The icon keeps
+its native pixel size when the caption font or scale changes. A missing
+glyph or more than one code point returns False and keeps the previous
+icon. `GetIconGlyph()` returns the selected string. `SetIcon(image)`
+replaces it and `SetIcon(Null)` clears either kind.
+
+See [the Korvo touch demo](../tests/touch_icons.bmx) for an interactive grid.

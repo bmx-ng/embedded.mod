@@ -3105,14 +3105,17 @@ callback and emits EVENT_UISELECTIONCHANGED.
 End Type
 
 Rem
-bbdoc: Caption widget supporting an optional intrinsic-size leading or trailing image.
+bbdoc: Caption widget supporting an optional intrinsic-size leading or trailing image or font glyph.
 End Rem
 Type TUIIconCaption Extends TUIWidget Abstract
 	Field captionIcon:TEmbeddedImage
+	Field iconFont:TBitmapFont, iconGlyph:String
 	Field iconGap:Int, iconTrailing:Int, iconTint:UInt
 
 	Method SetIcon(image:TEmbeddedImage, trailing:Int = False, gap:Int = 4, tint:UInt = $ffffff)
 		captionIcon = image
+		iconFont = Null
+		iconGlyph = ""
 		iconGap = Max(0,gap)
 		iconTrailing = trailing
 		iconTint = tint
@@ -3120,10 +3123,42 @@ Type TUIIconCaption Extends TUIWidget Abstract
 		_RequestLayout()
 	End Method
 
+	Rem
+	bbdoc: Sets a single icon in its own bitmap font. The default tint follows the caption foreground.
+	about: Returns False for a missing or invalid glyph and keeps the previous icon. SetIcon(Null) clears either kind.
+	End Rem
+	Method SetIconGlyph:Int(font:TBitmapFont, glyph:String, trailing:Int = False, gap:Int = 4, tint:UInt = $ffffffff:UInt)
+		If Not font Or Not font.HasSingleGlyph(glyph) Then Return False
+		SetIcon(Null,trailing,gap,tint)
+		iconFont = font
+		iconGlyph = glyph
+		Return True
+	End Method
+
+	Rem
+	bbdoc: Returns the current glyph string, or an empty string for an image or no icon.
+	End Rem
+	Method GetIconGlyph:String()
+		Return iconGlyph
+	End Method
+
+	Method _IconHeight:Int()
+		If iconFont Then Return iconFont.LineHeight()
+		If captionIcon Then Return captionIcon.Height()
+		Return 0
+	End Method
+
 	Method _IconSpace:Int(text:String)
-		If Not captionIcon Then Return 0
-		If text.Length Then Return captionIcon.Width()+iconGap
-		Return captionIcon.Width()
+		Local width:Int
+		If iconFont Then
+			width = iconFont.TextWidth(iconGlyph)
+		ElseIf captionIcon Then
+			width = captionIcon.Width()
+		Else
+			Return 0
+		End If
+		If text.Length Then width :+ iconGap
+		Return width
 	End Method
 
 	Method _DrawIconCaption(g:TEmbedded2DContext, style:TUIStyle, caption:String, centered:Int, wrap:Int = False)
@@ -3143,7 +3178,13 @@ Type TUIIconCaption Extends TUIWidget Abstract
 			tx :+ space
 		End If
 		g.SetColorValue(iconTint)
-		g.DrawImage(captionIcon,ix,(h-captionIcon.Height())/2)
+		If iconFont Then
+			If iconTint = $ffffffff:UInt Then g.SetColorValue(style.foreground)
+			g.SetFont(iconFont)
+			g.DrawText(iconGlyph,ix,(h-iconFont.LineHeight())/2)
+		Else
+			g.DrawImage(captionIcon,ix,(h-captionIcon.Height())/2)
+		End If
 		If style.font And g.BeginView(tx,0,available,h) Then
 			g.SetFont(style.font)
 			g.SetColorValue(style.foreground)
@@ -3228,7 +3269,7 @@ Type TUIListItem Extends TUIIconCaption Final
 			lineHeight = style.font.LineHeight() * style.fontScale
 			textWidth = style.font.TextWidth(itemText, style.fontScale)
 		End If
-		If captionIcon Then lineHeight = Max(lineHeight,captionIcon.Height())
+		If captionIcon Or iconFont Then lineHeight = Max(lineHeight,_IconHeight())
 		width = textWidth + _IconSpace(itemText) + style.paddingLeft + style.paddingRight
 		height = lineHeight + style.paddingTop + style.paddingBottom
 		If Context() And Context().Theme() Then
@@ -3248,7 +3289,7 @@ Type TUIListItem Extends TUIIconCaption Final
 			graphics.SetColorValue(style.border)
 			graphics.DrawRoundRect(X(), Y(), Width(), Height(), style.cornerRadius)
 		End If
-		If captionIcon Then
+		If captionIcon Or iconFont Then
 			_DrawIconCaption(graphics,style,itemText,False)
 			Return
 		End If
@@ -4102,7 +4143,7 @@ Type TUILabel Extends TUIIconCaption Final
 		Local style:TUIStyle = uiStyle
 		If Not style And Context() Then style = DefaultStyle()
 		Local left:Int, top:Int, right:Int, bottom:Int
-		If Not captionIcon And Not wordWrap And style And style.font And ..
+		If Not captionIcon And Not iconFont And Not wordWrap And style And style.font And ..
 				style.font.TextChangeBounds(labelText, text, left, top, right, bottom) Then
 			Local x:Int = X() + style.paddingLeft, y:Int = Y() + style.paddingTop
 			_InvalidateArea(x + left * style.fontScale, y + top * style.fontScale, ..
@@ -4174,9 +4215,9 @@ Type TUILabel Extends TUIIconCaption Final
 				height = style.font.LineHeight() * style.fontScale * lineCount
 			End If
 		End If
-		If captionIcon Then
+		If captionIcon Or iconFont Then
 			width :+ _IconSpace(labelText)
-			height = Max(height,captionIcon.Height())
+			height = Max(height,_IconHeight())
 		End If
 		width :+ style.paddingLeft + style.paddingRight
 		height :+ style.paddingTop + style.paddingBottom
@@ -4187,7 +4228,7 @@ Type TUILabel Extends TUIIconCaption Final
 	Method Draw(graphics:TEmbedded2DContext) Override
 		Local style:TUIStyle = DefaultStyle()
 		If uiStyle Then style = uiStyle
-		If captionIcon Then
+		If captionIcon Or iconFont Then
 			_DrawIconCaption(graphics,style,labelText,False,wordWrap)
 			Return
 		End If
@@ -4381,9 +4422,9 @@ Type TUIButton Extends TUIIconCaption
 			If normalImage.Width() > width Then width = normalImage.Width()
 			If normalImage.Height() > height Then height = normalImage.Height()
 		End If
-		If captionIcon Then
+		If captionIcon Or iconFont Then
 			width :+ _IconSpace(buttonText)
-			height = Max(height,captionIcon.Height())
+			height = Max(height,_IconHeight())
 		End If
 		width :+ style.paddingLeft + style.paddingRight
 		height :+ style.paddingTop + style.paddingBottom
@@ -4420,7 +4461,7 @@ Type TUIButton Extends TUIIconCaption
 			Next
 		End If
 		If stateImage Then _UIDrawImageRect(graphics, stateImage, X(), Y(), Width(), Height())
-		If captionIcon Then
+		If captionIcon Or iconFont Then
 			_DrawIconCaption(graphics,style,buttonText,True)
 			Return
 		End If

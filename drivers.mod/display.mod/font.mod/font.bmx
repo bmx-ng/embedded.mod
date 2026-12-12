@@ -202,6 +202,17 @@ Type TBitmapFont
 	End Method
 
 	Rem
+	bbdoc: Tests whether text consists of one supported Unicode glyph, without fallback.
+	End Rem
+	Method HasSingleGlyph:Int(text:String)
+		If text.Length < 1 Or text.Length > 2 Then Return False
+		Local index:Int
+		Local cp:UInt = FontNextCodePoint(text,index)
+		If cp = $fffd And text[0] <> $fffd Then Return False
+		Return index = text.Length And cp <> 10 And cp <> 13 And HasGlyph(cp)
+	End Method
+
+	Rem
 	bbdoc: Returns the maximum line width in pixels for text at an integer scale.
 	param: The UTF-8 text to measure.
 	param: The positive integer pixel scale.

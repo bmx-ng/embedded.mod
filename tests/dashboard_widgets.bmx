@@ -2,6 +2,7 @@ SuperStrict
 Framework BRL.StandardIO
 Import Embedded.UI.Dashboard
 Import Embedded.UI.Entry
+Import Embedded.UI.Icons
 Import Embedded.Drivers.Display.Fonts.Spleen.Size5x8
 
 Function Check(ok:Int, message:String)
@@ -69,6 +70,27 @@ Check(frame.Pixel(label.X()+7,label.Y()+4) = $ff0000,"Trailing tinted icon")
 label.SetBorderEdges(TUIBorderEdges.Create(2,0,0,1,$00ff00))
 ui.Render()
 Check(frame.Pixel(label.X(),label.Y()) = $00ff00 And frame.Pixel(label.X()+15,label.Y()+9) = $00ff00,"Independent edges")
+
+Local icons:TBitmapFont = TIconsFontAwesome6.Font()
+Check(icons And icons.GlyphCount() = 12 And icons = TIconsFontAwesome6.Font(),"Icon subset")
+Check(label.SetIconGlyph(icons,TIconsFontAwesome6.ICON_GEAR,True,2,$ff0000),"Set gear")
+Check(Not label.SetIconGlyph(icons,"A") And Not label.SetIconGlyph(icons,TIconsFontAwesome6.ICON_GEAR+TIconsFontAwesome6.ICON_WIFI),"Invalid glyph")
+label.SetBorderEdges(Null)
+label.SetSize(32,24)
+ui.Render()
+Local iconRef:TDisplayBuffer = TDisplayBuffer.Create(24,24,DisplayPixelFormatRGB888)
+iconRef.Clear(theme.screen.background)
+icons.DrawText(iconRef,TIconsFontAwesome6.ICON_GEAR,0,0,$ff0000)
+Local inkCount:Int
+For Local y:Int = 0 Until 24
+	For Local x:Int = 0 Until 24
+		If iconRef.Pixel(x,y) <> theme.screen.background Then inkCount :+ 1
+		Check(frame.Pixel(label.X()+7+x,label.Y()+y) = iconRef.Pixel(x,y),"Icon caption pixels")
+	Next
+Next
+Check(inkCount > 0,"Empty icon")
+label.SetIcon(Null)
+Check(label._IconSpace("A") = 0,"Clear glyph")
 
 Local spans:TUISpanLabel = TUISpanLabel.Create(2)
 Check(spans.SetSpan(0,"X",Spleen5x8Font(),$ffffff,2),"First span")

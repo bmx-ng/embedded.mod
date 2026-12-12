@@ -2,6 +2,7 @@ SuperStrict
 Framework BRL.StandardIO
 Import Embedded.Drivers.Display.Fonts.Spleen.Size5x8
 Import Embedded.UI.Entry
+Import Embedded.UI.Icons
 Import Embedded.UI.Controls
 Import Embedded.UI.Rotation
 Import Embedded.UI.Partial
@@ -742,6 +743,33 @@ Function CheckAdaptiveWorkspace(format:Int, rotation:Int)
 	If memory[1] <> 99 Or memory[bytes+2] <> 77 Then RuntimeError "Adaptive workspace overrun"
 End Function
 
+Function CheckIconReplay(adaptive:Int,fmt:Int)
+	Local d:TAssembledDisplay = New TAssembledDisplay
+	d.output = TDisplayBuffer.Create(39,27,fmt)
+	Local theme:TUITheme = TUITheme.Dark(Spleen5x8Font())
+	Local ref:TUIContext = TUIContext.CreateDisplayOnlyWithBuffer(TDisplayBuffer.Create(39,27,fmt),Null,theme)
+	Local partial:TUIContext = TPartialUIContext.CreatePartial(d,3,theme,1,adaptive)
+	Local a:TUIButton = ref.Root().Button("A")
+	Local b:TUIButton = partial.Root().Button("A")
+	For Local phase:Int = 0 To 2
+		For Local button:TUIButton = EachIn [a,b]
+			Select phase
+				Case 0
+					button.SetSize(39,27)
+					If Not button.SetIconGlyph(TIconsFontAwesome6.Font(),TIconsFontAwesome6.ICON_WIFI) Then RuntimeError "Wi-Fi icon"
+				Case 1
+					If Not button.SetIconGlyph(TIconsFontAwesome6.Font(),TIconsFontAwesome6.ICON_BELL,True,2,$ffcc88) Then RuntimeError "Bell icon"
+				Case 2
+					button.SetIcon(Null)
+			End Select
+		Next
+		ref.InvalidateAll()
+		ref.Render()
+		If partial.Present() <= 0 Then RuntimeError "Icon tile replay"
+		Compare(d.output,ref.frame)
+	Next
+End Function
+
 Function CheckSpinBoxReplay(adaptive:Int)
 	Local d:TAssembledDisplay = New TAssembledDisplay
 	d.output = TDisplayBuffer.Create(39,27,DisplayPixelFormatRGB565)
@@ -1080,6 +1108,10 @@ CheckOverlayTrim(4, 3, 9, 7, -1, False)
 CheckRotatedFocus()
 For Local angle10:Int = EachIn [0, 370, 900, -1230]
 	CheckRotatedSliderDamage(angle10)
+Next
+For Local mode:Int = 0 To 1
+	CheckIconReplay(mode,DisplayPixelFormatRGB565)
+	CheckIconReplay(mode,DisplayPixelFormatMono1)
 Next
 CheckSpinBoxReplay(False)
 CheckSpinBoxReplay(True)
