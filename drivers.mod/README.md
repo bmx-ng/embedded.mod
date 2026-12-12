@@ -758,7 +758,9 @@ before creating the display to align the image with the label.
 400x300 black and white module. The [E042A87 datasheet](https://raw.githubusercontent.com/WeActStudio/WeActStudio.EpaperModule/master/Doc/4.2%20Inch%20Black%26Write/%E8%8B%B1%E7%91%9E%E8%BE%BEE042A87%EF%BC%88BW%EF%BC%89.pdf)
 identifies the controller. The preset follows WeAct's
 [reference code](https://raw.githubusercontent.com/WeActStudio/WeActStudio.EpaperModule/master/Doc/4.2%20Inch%20Black%26Write/4D2_BW_400X300_1683_UT%20From%20MCU.c)
-for gate direction, RAM addressing and border settings.
+for gate direction and border settings. The preset writes rows from 0 to 299
+instead of counting down as in the solid-fill example, which mirrored text
+vertically on the WeAct panel.
 
 Graphics2D draws directly into a 15,000-byte Mono1 buffer. Each row
 contains 50 bytes, most significant bit first, with set bits for white.

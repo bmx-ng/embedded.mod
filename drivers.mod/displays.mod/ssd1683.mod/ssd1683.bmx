@@ -30,16 +30,17 @@ Type TSSD1683Config Extends TDisplayPanelConfig
 		config.width = 400
 		config.height = 300
 		config.recommendedBusHz = 2000000
-		' WeAct INIT_SSD1683: 300 gates, X increasing and Y decreasing.
+		' WeAct's solid-fill example counts down from row 299. Start at row 0
+		' and increment both axes to keep top-down text upright.
 		config.initialization = [..
 			TDisplayInitCommand.Create($01, [Byte($2b), Byte($01), Byte($00)]), ..
-			TDisplayInitCommand.Create($11, [Byte($01)]), ..
+			TDisplayInitCommand.Create($11, [Byte($03)]), ..
 			TDisplayInitCommand.Create($44, [Byte(0), Byte(49)]), ..
-			TDisplayInitCommand.Create($45, [Byte($2b), Byte($01), Byte(0), Byte(0)]), ..
+			TDisplayInitCommand.Create($45, [Byte(0), Byte(0), Byte($2b), Byte($01)]), ..
 			TDisplayInitCommand.Create($3c, [Byte($01)]), ..
 			TDisplayInitCommand.Create($21, [Byte($40)]), ..
 			TDisplayInitCommand.Create($4e, [Byte(0)]), ..
-			TDisplayInitCommand.Create($4f, [Byte($2b), Byte($01)])]
+			TDisplayInitCommand.Create($4f, [Byte(0), Byte(0)])]
 		Return config
 	End Function
 End Type
