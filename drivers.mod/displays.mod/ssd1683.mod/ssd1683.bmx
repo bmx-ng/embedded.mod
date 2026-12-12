@@ -45,7 +45,7 @@ Type TSSD1683Display Extends TSSD168xDisplay
 	End Rem
 	Function Create:TSSD1683Display(controller:Int, chipSelectPin:UInt, dataCommandPin:UInt, ..
 			resetPin:UInt, busyPin:UInt, config:TSSD1683Config)
-		If Not config Or config.width > 400 Or config.height > 300 Or (config.width & 7) Then Return Null
+		If Not config Or config.columnOffset Or config.width > 400 Or config.height > 300 Or (config.width & 7) Then Return Null
 		Local display:TSSD1683Display = New TSSD1683Display
 		If Not Configure(display, controller, chipSelectPin, dataCommandPin, resetPin, busyPin, config) Then Return Null
 		Return display

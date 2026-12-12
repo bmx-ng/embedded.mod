@@ -33,6 +33,7 @@ Type TSSD168xDisplay Extends TDisplay
 	Field dataCommandPin:UInt
 	Field resetPin:UInt
 	Field busyPin:UInt
+	Field columnByteOffset:Int
 	Field displayWidth:Int
 	Field displayHeight:Int
 	Field refreshTimeoutMs:UInt
@@ -50,7 +51,8 @@ Type TSSD168xDisplay Extends TDisplay
 		If Not display Or controller < 0 Or controller >= SPIControllerCount() Or Not config Then Return False
 		If config.width <= 0 Or config.height <= 0 Or ..
 				Not config.refreshTimeoutMs Then Return False
-		If Not config.initialization Or config.columnOffset Or config.rowOffset Or config.inverted Then Return False
+		If Not config.initialization Or config.columnOffset < 0 Or (config.columnOffset & 7) Or ..
+				config.rowOffset Or config.inverted Then Return False
 		If Not GPIOIsValid(chipSelectPin) Or Not GPIOIsOutputCapable(chipSelectPin) Or ..
 				Not GPIOIsValid(dataCommandPin) Or Not GPIOIsOutputCapable(dataCommandPin) Or ..
 				Not GPIOIsValid(resetPin) Or Not GPIOIsOutputCapable(resetPin) Or Not GPIOIsValid(busyPin) Then Return False
@@ -61,6 +63,7 @@ Type TSSD168xDisplay Extends TDisplay
 		display.dataCommandPin = dataCommandPin
 		display.resetPin = resetPin
 		display.busyPin = busyPin
+		display.columnByteOffset = config.columnOffset Shr 3
 		display.displayWidth = config.width
 		display.displayHeight = config.height
 		display.refreshTimeoutMs = config.refreshTimeoutMs
@@ -158,7 +161,7 @@ Type TSSD168xDisplay Extends TDisplay
 		' Expand outwards to whole bytes in the retained framebuffer.
 		Local firstByte:Int = x0 Shr 3
 		Local lastByte:Int = (x1 - 1) Shr 3
-		Local columns:Byte[] = [Byte(firstByte), Byte(lastByte)]
+		Local columns:Byte[] = [Byte(firstByte + columnByteOffset), Byte(lastByte + columnByteOffset)]
 		Local rows:Byte[] = [Byte(y0), Byte(y0 Shr 8), Byte(y1 - 1), Byte((y1 - 1) Shr 8)]
 		If Not Command($44, Varptr columns[0], 2) Or Not Command($45, Varptr rows[0], 4) Then Return Fail("RAM window failed")
 		Local start:Byte Ptr = pixels + Size_T(y0) * stride + firstByte
@@ -246,7 +249,7 @@ Type TSSD168xDisplay Extends TDisplay
 
 	Method WriteImage:Int(bank:Byte, pixels:Byte Ptr, stride:Int, column:Int, row:Int, rowBytes:Int, rowCount:Int)
 		Local address:Byte[] = [Byte(row), Byte(row Shr 8)]
-		If Not CommandByte($4e, Byte(column)) Or Not Command($4f, Varptr address[0], 2) Then Return False
+		If Not CommandByte($4e, Byte(column + columnByteOffset)) Or Not Command($4f, Varptr address[0], 2) Then Return False
 		If Not BeginCommand(bank) Then Return False
 		' Mono1 already matches RAM: 1 is white, leftmost pixel in bit 7.
 		Local ok:Int = True

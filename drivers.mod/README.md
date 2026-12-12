@@ -727,7 +727,11 @@ The diagnostic completed its refresh and entered deep sleep after
 `TSSD1680Config.WeAct213BW()` describes the WeAct Studio 2.13-inch
 black and white module. The [panel specification](https://github.com/WeActStudio/WeActStudio.EpaperModule/blob/master/Doc/2.13%20Inch%20Black%26Write/%E8%8B%B1%E7%91%9E%E8%BE%BEYRD0213BBS800F41HP-M7.pdf)
 lists 122x250 physical pixels and a 4,000-byte image. Each Mono1 row
-uses 16 bytes including six padding bits. Bind the display with
+uses 16 bytes including six padding bits. The [WeAct header](https://github.com/WeActStudio/WeActStudio.EpaperModule/blob/master/Doc/2.13%20Inch%20Black%26Write/YRD0213BBS800F41HP-M7.h)
+specifies RAM byte columns 1 through 16. The preset's eight-pixel column
+offset applies to the RAM window and write pointer only. Set `EdgeTest`
+to `True` in the diagnostic to check a white frame one pixel inside each
+edge against a black background. Bind the display with
 `SetRenderTarget(frame, display)` for 250x122 landscape coordinates.
 The default is `DisplayOrientation270`. Use `DisplayOrientation90` for the opposite landscape mounting.
 
