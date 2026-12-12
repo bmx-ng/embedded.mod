@@ -4,8 +4,8 @@ SuperStrict
 
 Rem
 bbdoc: SSD1683 monochrome e-paper over portable SPI.
-about: Presentation sends a packed Mono1 image and performs a synchronous full refresh. The panel enters deep sleep after
-each successful refresh and retains the image.
+about: By default each presentation refreshes the panel and enters deep sleep.
+Enable partial updates to retain a reference image between presentations.
 End Rem
 Module Embedded.Drivers.Displays.SSD1683
 ?embedded
@@ -23,6 +23,11 @@ Type TSSD1683Config Extends TDisplayPanelConfig
 	Field refreshTimeoutMs:UInt = 60000
 
 	Rem
+	bbdoc: Keep a reference image for differential updates until DeepSleep().
+	End Rem
+	Field partialUpdates:Int
+
+	Rem
 	bbdoc: WeAct Studio 4.2-inch E042A87, black and white, 400x300.
 	End Rem
 	Function WeAct42BW:TSSD1683Config()
@@ -35,12 +40,8 @@ Type TSSD1683Config Extends TDisplayPanelConfig
 		config.initialization = [..
 			TDisplayInitCommand.Create($01, [Byte($2b), Byte($01), Byte($00)]), ..
 			TDisplayInitCommand.Create($11, [Byte($03)]), ..
-			TDisplayInitCommand.Create($44, [Byte(0), Byte(49)]), ..
-			TDisplayInitCommand.Create($45, [Byte(0), Byte(0), Byte($2b), Byte($01)]), ..
 			TDisplayInitCommand.Create($3c, [Byte($01)]), ..
-			TDisplayInitCommand.Create($21, [Byte($40)]), ..
-			TDisplayInitCommand.Create($4e, [Byte(0)]), ..
-			TDisplayInitCommand.Create($4f, [Byte(0), Byte(0)])]
+			TDisplayInitCommand.Create($21, [Byte($40)])]
 		Return config
 	End Function
 End Type
@@ -59,6 +60,9 @@ Type TSSD1683Display Extends TDisplay
 	Field initialized:Int
 	Field enabled:Int
 	Field errorMessage:String
+	Field partialUpdates:Int
+	Field referenceValid:Int
+	Field powered:Int
 
 	Public
 	Rem
@@ -91,6 +95,7 @@ Type TSSD1683Display Extends TDisplay
 		display.displayWidth = config.width
 		display.displayHeight = config.height
 		display.refreshTimeoutMs = config.refreshTimeoutMs
+		display.partialUpdates = config.partialUpdates
 		display.initialization = config.initialization
 		If Not display.SetOrientation(config.orientation) Then Return Null
 		Return display
@@ -102,6 +107,7 @@ Type TSSD1683Display Extends TDisplay
 	End Rem
 	Method Initialize:Int()
 		initialized = False
+		referenceValid = False
 		If Not GPIOInit(chipSelectPin) Or Not GPIOSetOutput(chipSelectPin) Or Not GPIOPut(chipSelectPin, True) Or ..
 				Not GPIOInit(dataCommandPin) Or Not GPIOSetOutput(dataCommandPin) Or ..
 				Not GPIOInit(resetPin) Or Not GPIOSetOutput(resetPin) Or Not GPIOPut(resetPin, True) Or ..
@@ -124,7 +130,8 @@ Type TSSD1683Display Extends TDisplay
 	End Method
 
 	Method Capabilities:Int() Override
-		Return 0 ' Each presentation performs a full refresh.
+		If partialUpdates Then Return DisplayCapabilityPartialPresent
+		Return 0
 	End Method
 
 	Rem
@@ -134,6 +141,7 @@ Type TSSD1683Display Extends TDisplay
 	End Rem
 	Method SetEnabled:Int(enabled:Int) Override
 		If Not initialized Then Return False
+		If Not enabled And (referenceValid Or powered) And DeepSleep() <= 0 Then Return False
 		Self.enabled = enabled <> 0
 		Return True
 	End Method
@@ -146,7 +154,7 @@ Type TSSD1683Display Extends TDisplay
 	End Method
 
 	Rem
-	bbdoc: Refreshes the entire panel from the supplied Mono1 raster.
+	bbdoc: Presents a physical rectangle from a complete Mono1 raster.
 	param: Pointer to the complete raster.
 	param: Row stride in bytes.
 	param: Pixel format, which must be DisplayPixelFormatMono1.
@@ -155,8 +163,7 @@ Type TSSD1683Display Extends TDisplay
 	param: Requested width.
 	param: Requested height.
 	returns: True on success, or a DisplayError value.
-	about: The refresh uses the panel's waveform and may take tens of seconds.
-	Any requested region results in a complete refresh.
+	about: The first frame and full-screen requests always use a full refresh.
 	End Rem
 	Method PresentPixels:Int(pixels:Byte Ptr, stride:Int, format:Int, ..
 			x:Int, y:Int, width:Int, height:Int) Override
@@ -164,32 +171,91 @@ Type TSSD1683Display Extends TDisplay
 		If Not initialized Or Not enabled Or Not pixels Or stride < displayWidth / 8 Or ..
 				width <= 0 Or height <= 0 Then Return DisplayErrorInvalidArgument
 		If format <> DisplayPixelFormatMono1 Then Return DisplayErrorUnsupportedFormat
-		If Not ResetAndConfigure() Then Return Fail("reset or panel setup failed")
-		If Not WriteImage(pixels, stride) Then Return Fail("monochrome transfer failed")
-		If Not CommandByte($22, $f7) Or Not Command($20) Then Return Fail("refresh command failed")
+		Local x0:Int = Max(0, x)
+		Local y0:Int = Max(0, y)
+		Local x1:Int = Int(Min(Long(displayWidth), Long(x) + width))
+		Local y1:Int = Int(Min(Long(displayHeight), Long(y) + height))
+		If x1 <= x0 Or y1 <= y0 Then Return True
+
+		Local differential:Int = referenceValid And (x0 Or y0 Or x1 < displayWidth Or y1 < displayHeight)
+		referenceValid = False
+		If Not differential Then
+			x0 = 0
+			y0 = 0
+			x1 = displayWidth
+			y1 = displayHeight
+			If Not PowerOff() Or Not ResetAndConfigure() Then Return Fail("reset or panel setup failed")
+		End If
+		' Expand outwards to whole bytes in the retained framebuffer.
+		Local firstByte:Int = x0 Shr 3
+		Local lastByte:Int = (x1 - 1) Shr 3
+		Local columns:Byte[] = [Byte(firstByte), Byte(lastByte)]
+		Local rows:Byte[] = [Byte(y0), Byte(y0 Shr 8), Byte(y1 - 1), Byte((y1 - 1) Shr 8)]
+		If Not Command($44, Varptr columns[0], 2) Or Not Command($45, Varptr rows[0], 4) Then Return Fail("RAM window failed")
+		Local start:Byte Ptr = pixels + Size_T(y0) * stride + firstByte
+		Local rowBytes:Int = lastByte - firstByte + 1
+		If Not WriteImage($24, start, stride, firstByte, y0, rowBytes, y1 - y0) Then Return Fail("image transfer failed")
+
+		Local mode:Byte = $f7
+		If differential Then
+			' Use both RAM banks with the controller's built-in differential waveform.
+			Local options:Byte[2]
+			If Not Command($21, Varptr options[0], 2) Then Return Fail("RAM selection failed")
+			mode = $fc
+			powered = True
+		End If
+		If Not CommandByte($22, mode) Or Not Command($20) Then Return Fail("refresh command failed")
 		If Not WaitIdle(refreshTimeoutMs, True) Then Return Fail("refresh BUSY signal missing or timed out")
-		If Not CommandByte($10, $01) Then Return Fail("panel refreshed but could not enter sleep")
+		If Not partialUpdates Then Return DeepSleep()
+
+		' Both banks must match the visible image before the next change.
+		If Not WriteImage($26, start, stride, firstByte, y0, rowBytes, y1 - y0) Or ..
+				Not WriteImage($24, start, stride, firstByte, y0, rowBytes, y1 - y0) Then Return Fail("reference transfer failed")
+		referenceValid = True
+		Return True
+	End Method
+
+	Rem
+	bbdoc: Power down and discard the reference. The next update refreshes the full panel.
+	End Rem
+	Method DeepSleep:Int()
+		If Not initialized Then Return DisplayErrorInvalidArgument
+		referenceValid = False
+		If Not PowerOff() Or Not CommandByte($10, $01) Then Return Fail("panel sleep failed")
 		SleepMilliseconds(100)
 		Return True
 	End Method
 
 	Rem
-	bbdoc: Presents all dirty rectangles in a single full refresh.
-	param: The complete Mono1 raster.
-	param: Requested left edges.
-	param: Requested top edges.
-	param: Requested widths.
-	param: Requested heights.
-	param: Number of requested rectangles.
-	returns: True on success, or a DisplayError value.
+	bbdoc: Combine dirty rectangles into one bounding window and one refresh.
 	End Rem
 	Method PresentRegions:Int(buffer:TDisplayBuffer, x:Int Ptr, y:Int Ptr, ..
 			width:Int Ptr, height:Int Ptr, count:Int) Override
 		If Not x Or Not y Or Not width Or Not height Or count <= 0 Then Return DisplayErrorInvalidArgument
-		Return Present(buffer)
+		If Not buffer Or buffer.Width() < displayWidth Or buffer.Height() < displayHeight Then Return DisplayErrorInvalidArgument
+		Local left:Int = displayWidth, top:Int = displayHeight, right:Int, bottom:Int
+		For Local i:Int = 0 Until count
+			If width[i] <= 0 Or height[i] <= 0 Then Return DisplayErrorInvalidArgument
+			Local x1:Int = Int(Min(Long(displayWidth), Long(x[i]) + width[i]))
+			Local y1:Int = Int(Min(Long(displayHeight), Long(y[i]) + height[i]))
+			If x[i] >= displayWidth Or y[i] >= displayHeight Or x1 <= 0 Or y1 <= 0 Then Continue
+			left = Min(left, Max(0, x[i]))
+			top = Min(top, Max(0, y[i]))
+			right = Max(right, x1)
+			bottom = Max(bottom, y1)
+		Next
+		If right <= left Or bottom <= top Then Return True
+		Return PresentRegion(buffer, left, top, right - left, bottom - top)
 	End Method
 
 	Private
+	Method PowerOff:Int()
+		If Not powered Then Return True
+		If Not CommandByte($22, $83) Or Not Command($20) Or Not WaitIdle(5000) Then Return False
+		powered = False
+		Return True
+	End Method
+
 	Method ResetAndConfigure:Int()
 		If Not GPIOPut(resetPin, True) Then Return False
 		SleepMilliseconds(100)
@@ -209,12 +275,13 @@ Type TSSD1683Display Extends TDisplay
 		Return True
 	End Method
 
-	Method WriteImage:Int(pixels:Byte Ptr, stride:Int)
-		Local rowBytes:Int = displayWidth / 8
-		If Not BeginCommand($24) Then Return False
+	Method WriteImage:Int(bank:Byte, pixels:Byte Ptr, stride:Int, column:Int, row:Int, rowBytes:Int, rowCount:Int)
+		Local address:Byte[] = [Byte(row), Byte(row Shr 8)]
+		If Not CommandByte($4e, Byte(column)) Or Not Command($4f, Varptr address[0], 2) Then Return False
+		If Not BeginCommand(bank) Then Return False
 		' Mono1 already matches RAM: 1 is white, leftmost pixel in bit 7.
 		Local ok:Int = True
-		For Local y:Int = 0 Until displayHeight
+		For Local y:Int = 0 Until rowCount
 			If SPIWriteBlocking(controller, pixels + Size_T(y) * stride, rowBytes) <> rowBytes Then
 				ok = False
 				Exit

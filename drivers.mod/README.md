@@ -764,9 +764,26 @@ vertically on the WeAct panel.
 
 Graphics2D draws directly into a 15,000-byte Mono1 buffer. Each row
 contains 50 bytes, most significant bit first, with set bits for white.
-A presentation resets the controller, writes the full image, waits for
+By default a presentation resets the controller, writes the full image, waits for
 active-high BUSY to clear and puts the panel into deep sleep. Batch
-changes before presenting. Partial refresh is not implemented.
+changes before presenting.
+
+For repeated updates, set `config.partialUpdates = True` before creating
+the display. Enable `SetDirtyTracking()` after binding the framebuffer.
+Draw the initial scene and call `Present()`. Erase and redraw changed
+content in the same buffer and call `PresentDirty()`. The driver expands
+the bounding rectangle to whole bytes and refreshes once using the built-in
+waveform. It synchronizes both controller RAM banks after each update.
+The first presentation, a full-screen request or a retry after a transfer
+failure uses a full refresh. Use `Present()` to clear accumulated ghosting.
+Call `display.DeepSleep()` when finished. The next presentation rebuilds
+the reference with a full refresh.
+
+The [counter test](../tests/hardware/display/ssd1683_p4_nano_partial.bmx)
+uses the same wiring and build options as the static diagnostic. On the
+ESP32-P4-NANO, the initial 0 took 4,987 ms and digits 1 through 9 took
+676–684 ms each at 2 MHz. These times include SPI transfers and the BUSY
+wait. The test leaves 9 visible and requests deep sleep.
 
 The [one-shot diagnostic](../tests/hardware/display/ssd1683_p4_nano_bringup.bmx)
 uses the ESP32-P4-NANO P1 header at 2 MHz SPI, mode 0.
