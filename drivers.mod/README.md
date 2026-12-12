@@ -70,6 +70,7 @@ see [AiP31068L character LCDs](#aip31068l-character-lcds).
 | [`Embedded.Drivers.Displays.GC9D01`](#gc9d01-spi-round-displays) | SPI | RGB565 | Waveshare 0.71-inch round 160x160 panel preset |
 | [`Embedded.Drivers.Displays.JD9853`](#jd9853-spi-colour-displays) | SPI | RGB565 | 240x296 panel preset |
 | [`Embedded.Drivers.Displays.JD79660`](#jd79660-spi-four-colour-e-paper) | SPI | RGB565 | Waveshare 1.54-inch e-Paper (G) V1 preset |
+| [`Embedded.Drivers.Displays.SSD1680`](#ssd1680-spi-monochrome-e-paper) | SPI | Mono1 | WeAct Studio 2.13-inch 250x122 black and white preset |
 | [`Embedded.Drivers.Displays.SSD1681`](#ssd1681-spi-three-colour-e-paper) | SPI | RGB565 | Waveshare 1.54-inch e-Paper (B) V2 preset |
 | [`Embedded.Drivers.Displays.SSD1683`](#ssd1683-spi-monochrome-e-paper) | SPI | Mono1 | WeAct Studio 4.2-inch 400x300 black and white preset |
 | [`Embedded.Drivers.Displays.NV3030B`](#nv3030b-spi-colour-displays) | SPI | RGB565 | Waveshare 1.5-inch rounded 240x280 IPS preset |
@@ -720,6 +721,49 @@ The V1 panel with the Rev2.1 adapter was tested on the ESP32-P4-NANO
 at 2 MHz SPI. All four labelled swatches matched their ink colours.
 The diagnostic completed its refresh and entered deep sleep after
 20.6 seconds.
+
+### SSD1680 SPI monochrome e-paper
+
+`TSSD1680Config.WeAct213BW()` describes the WeAct Studio 2.13-inch
+black and white module. The [panel specification](https://github.com/WeActStudio/WeActStudio.EpaperModule/blob/master/Doc/2.13%20Inch%20Black%26Write/%E8%8B%B1%E7%91%9E%E8%BE%BEYRD0213BBS800F41HP-M7.pdf)
+lists 122x250 physical pixels and a 4,000-byte image. Each Mono1 row
+uses 16 bytes including six padding bits. The [WeAct header](https://github.com/WeActStudio/WeActStudio.EpaperModule/blob/master/Doc/2.13%20Inch%20Black%26Write/YRD0213BBS800F41HP-M7.h)
+specifies RAM byte columns 1 through 16. The preset's eight-pixel column
+offset applies to the RAM window and write pointer only. Set `EdgeTest`
+to `True` in the diagnostic to check a white frame one pixel inside each
+edge against a black background. Bind the display with
+`SetRenderTarget(frame, display)` for 250x122 landscape coordinates.
+The default is `DisplayOrientation270`. Use `DisplayOrientation90` for the opposite landscape mounting.
+
+The [static diagnostic](../tests/hardware/display/ssd1680_p4_nano_bringup.bmx)
+uses the [WeAct 4.2-inch P1 wiring](#ssd1683-spi-monochrome-e-paper)
+on the ESP32-P4-NANO at 2 MHz. It performs one full refresh and enters
+deep sleep following the [WeAct example](https://github.com/WeActStudio/WeActStudio.EpaperModule/blob/master/Doc/2.13%20Inch%20Black%26Write/YRD0213BBS800F41HP-M7.c).
+The default pattern was verified on this panel with complete borders,
+upright text, correctly positioned swatches and matching edge markers.
+
+For the [partial refresh counter](../tests/hardware/display/ssd1680_p4_nano_partial.bmx),
+use the same build options and wiring. Set `config.partialUpdates = True`
+before creating the display. Enable `SetDirtyTracking()` on the bound
+framebuffer and call `PresentDirty()` after redrawing the changed area.
+The first frame initializes both RAM banks. Subsequent dirty windows
+use the preset's floating border and update command `$FF`. Use `Present()`
+for a full refresh and `display.DeepSleep()` at the end of the session.
+
+On the ESP32-P4-NANO at 2 MHz, the initial 0 took 1,873 ms. The nine
+partial presentations took 638–639 ms each, including SPI transfer,
+BUSY wait and reference synchronization. The digits were clear, with a
+slight change in black intensity as each digit changed. The counter
+entered deep sleep after displaying 9.
+
+Build with
+`bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano -heap-region psram -heap 512k tests/hardware/display/ssd1680_p4_nano_bringup.bmx`.
+
+On the WeAct Studio 2.13-inch monochrome module connected to the
+ESP32-P4-NANO at 2 MHz, the edge test showed the white frame on all
+four sides with a clean black bottom edge. All 4,000 framebuffer bytes
+matched the expected pattern. The full presentation took 1,905 ms
+including entry into deep sleep.
 
 ### SSD1681 SPI three-colour e-paper
 
