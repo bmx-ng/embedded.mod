@@ -752,7 +752,9 @@ for a full refresh and `display.DeepSleep()` at the end of the session.
 
 On the ESP32-P4-NANO at 2 MHz, the initial 0 took 1,873 ms. The nine
 partial presentations took 638–639 ms each, including SPI transfer,
-BUSY wait and reference synchronization. The counter then entered sleep.
+BUSY wait and reference synchronization. The digits were clear, with a
+slight change in black intensity as each digit changed. The counter
+entered deep sleep after displaying 9.
 
 Build with
 `bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano -heap-region psram -heap 512k tests/hardware/display/ssd1680_p4_nano_bringup.bmx`.
