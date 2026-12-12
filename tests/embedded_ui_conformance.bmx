@@ -447,6 +447,49 @@ Function RunPopupMenuTests(touch:TFakeTouch)
 	navigationUI.Close()
 End Function
 
+Function RunSegmentFeedbackTests(touch:TFakeTouch)
+	Local frame:TDisplayBuffer = TDisplayBuffer.Create(119,40,DisplayPixelFormatRGB565)
+	Local theme:TUITheme = TUITheme.Dark(Spleen5x8Font())
+	theme.control.background = $0000ff
+	theme.controlActive.background = $00ff00
+	theme.controlPressed.background = $ff0000
+	Local ui:TUIContext = TUIContext.CreateDisplayOnlyWithBuffer(frame,Null,theme)
+	Local input:TUITouchInput = TUITouchInput.Attach(ui,touch)
+	Local segments:TUISegmentedControl = ui.Root().SegmentedControl()
+	segments.SetHeight(24)
+	segments.AddItem("Day")
+	segments.AddItem("Night")
+	segments.AddItem("Away")
+	ui.SetFocus(segments)
+	ui.Render()
+	ui.Graphics().ResetDirty()
+	' First pixel of the middle segment at an uneven width.
+	input.HandleEvent(CreateEvent(EVENT_TOUCHDOWN,touch,0,0,40*10000/118,3000))
+	ui.Render()
+	Local x:Int,y:Int,w:Int,h:Int
+	ui.Graphics().DirtyRegion(0,x,y,w,h)
+	Check(x = 40 And w = 40 And ui.Graphics().DirtyRegionCount() = 1,"Segment press damage")
+	Check(frame.Pixel(20,5) = $00ff00 And frame.Pixel(60,5) = $ff0000 And frame.Pixel(100,5) = $0000ff,"Press Night only")
+	input.HandleEvent(CreateEvent(EVENT_TOUCHMOVE,touch,0,0,80*10000/118,3000))
+	ui.Present()
+	Check(frame.Pixel(60,5) = $0000ff And frame.Pixel(100,5) = $ff0000 And segments.SelectedIndex() = 0,"Move to Away")
+	input.HandleEvent(CreateEvent(EVENT_TOUCHMOVE,touch,0,0,8500,9500))
+	ui.Present()
+	Check(Not segments.Pressed() And frame.Pixel(100,5) = $0000ff,"Leave segments")
+	input.HandleEvent(CreateEvent(EVENT_TOUCHMOVE,touch,0,0,5000,3000))
+	ui.Present()
+	Check(frame.Pixel(60,5) = $ff0000,"Re-enter Night")
+	input.HandleEvent(CreateEvent(EVENT_TOUCHUP,touch,0,0,5000,3000))
+	ui.Present()
+	Check(segments.SelectedIndex() = 1 And frame.Pixel(20,5) = $0000ff And frame.Pixel(60,5) = $00ff00,"Select on release")
+	input.HandleEvent(CreateEvent(EVENT_TOUCHDOWN,touch,0,0,8500,3000))
+	ui.Present()
+	input.HandleEvent(CreateEvent(EVENT_TOUCHUP,touch,0,0,8500,9500))
+	ui.Present()
+	Check(segments.SelectedIndex() = 1 And frame.Pixel(100,5) = $0000ff,"Cancel outside")
+	ui.Close()
+End Function
+
 Function RunChoiceWidgetTests(touch:TFakeTouch)
 	Local choiceFrame:TDisplayBuffer = TDisplayBuffer.Create(240, 180, DisplayPixelFormatMono1)
 	Local choiceUI:TUIContext = TUITouchInput.CreateContextWithBuffer(choiceFrame, Null, touch, ..
@@ -1036,5 +1079,6 @@ Next
 Print "embedded UI conformance: display-only"
 RunScaleTests()
 RunSurfacePaletteTests()
+RunSegmentFeedbackTests(touch)
 touch.StopEvents()
 Print "embedded UI conformance: PASS"

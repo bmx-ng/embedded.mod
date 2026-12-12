@@ -878,6 +878,11 @@ overrides the minimum and skips measuring each selector during placement.
 Choose a height that fits the icons and captions in every state.
 `tabs.SetTabHeight(0)` restores automatic sizing.
 
+Touching a segment applies `theme.controlPressed` to that segment alone.
+The highlight follows your finger. A different selected segment keeps
+`theme.controlActive` until release. Releasing outside cancels the tap.
+The focus outline still surrounds the entire control.
+
 `presets.ClearSelection()` silently removes the highlight after a
 manual adjustment, allowing the same preset to be selected again.
 
