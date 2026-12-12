@@ -790,6 +790,14 @@ uses the same [P4-NANO wiring](#ssd1683-spi-monochrome-e-paper) and
 Check the black outer border, red inner border, upright text, black,
 white and red swatches from left to right, and the clipped edge marks.
 
+On the WeAct Studio 2.13-inch 250x122 black, white and red module
+with the ESP32-P4-NANO at 2 MHz, all three swatches matched, both
+borders were complete and the text was upright at the default 270°
+orientation. The full presentation took 21.05 seconds including entry
+into deep sleep. The test build logged task watchdog warnings during
+the BUSY wait. The subsequent polling change has been compiled but
+has yet to be verified on the panel.
+
 ### SSD1681 SPI three-colour e-paper
 
 `TSSD1681Config.Waveshare154BV2()` describes the Waveshare 1.54-inch
