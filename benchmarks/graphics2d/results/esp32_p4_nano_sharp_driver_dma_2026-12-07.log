@@ -1,0 +1,3 @@
+SCROLL,mode=driver_dma_overlap_diff,hz=2000000,frames=48,total_us=1107946,draw_us=655064,wait_us=431148,bytes=271536,allocations=0,final_hash=3179616415
+SCROLL,done
+SCROLL,rated_demo

@@ -16,6 +16,17 @@ Import Embedded.Drivers.Display
 Import Embedded.Hardware.GPIO
 Import Embedded.Hardware.SPI
 Import Embedded.System.Time
+?esp32
+Import "native/esp32_dma.c"
+Private
+Extern "C"
+	Function DMAOpen:Byte Ptr(controller:Int, clock:Int, tx:Int, cs:Int, hz:Int, maximum:Int, rowBytes:Int, height:Int) = "sharp_dma_open"
+	Function DMAWait:Int(bus:Byte Ptr) = "sharp_dma_wait"
+	Function DMASubmit:Int(bus:Byte Ptr, pixels:Byte Ptr, stride:Int, first:Int, rows:Int, mask:Byte Ptr, compare:Int, command:Int, due:Int) = "sharp_dma_submit"
+	Function DMAClose:Int(bus:Byte Ptr) = "sharp_dma_close"
+End Extern
+Public
+?embedded
 
 Rem
 bbdoc: Geometry and bus settings for a serial-VCOM SHARP Memory LCD.
@@ -65,6 +76,13 @@ Type TSharpMemoryDisplay Extends TDisplay
 	Field vcom:Int
 	Field lastVCOM:ULong
 
+?esp32
+	Field dma:Byte Ptr
+	Field dmaClosed:Int
+	Field queuedVCOM:Int
+	Field lastWireBytes:Int
+?embedded
+
 	Public
 	Rem
 	bbdoc: Creates a display using a caller-initialized SPI controller and an active-high CS GPIO.
@@ -87,6 +105,79 @@ Type TSharpMemoryDisplay Extends TDisplay
 		Return display
 	End Function
 
+?esp32
+	Rem
+	bbdoc: Opens and clears a Sharp panel on a dedicated, idle ESP32 SPI controller.
+	about: Pass physical output pins. This connection owns the bus until CloseDMA().
+	It allocates a full Mono1 comparison image and one whole-panel DMA packet.
+	Use one rendering task. Ordinary Present methods are synchronous.
+	End Rem
+	Function OpenDMA:TSharpMemoryDisplay(controller:Int, clockPin:Int, transmitPin:Int, chipSelectPin:UInt, config:TSharpMemoryConfig, hz:Int)
+		Local display:TSharpMemoryDisplay = Create(controller, chipSelectPin, config)
+		If Not display Then Return Null
+		display.dma = DMAOpen(controller, clockPin, transmitPin, Int(chipSelectPin), hz, Int(config.maximumBusHz), display.rowBytes, display.displayHeight)
+		If Not display.dma Then Return Null
+		If Not display.Initialize() Then
+			display.CloseDMA()
+			Return Null
+		End If
+		Return display
+	End Function
+
+	Rem
+	bbdoc: Queues complete physical rows that differ from the last presentation.
+	about: Requires OpenDMA(). The first submission sends every row. This waits for
+	any previous transfer before packing into driver-owned storage. The caller can
+	immediately redraw the same source on return. An identical frame only sends
+	a VCOM command when due. On failure retry with the complete desired image.
+	returns: True on submission or a negative DisplayError value.
+	End Rem
+	Method BeginChangedFrame:Int(frame:TDisplayBuffer)
+		If Not initialized Or Not dma Then Return DisplayErrorInvalidArgument
+		If Not frame Or frame.Width() < displayWidth Or frame.Height() < displayHeight Or ..
+				Not frame.Pixels() Or frame.Stride() < rowBytes Then Return DisplayErrorInvalidArgument
+		If frame.Format() <> DisplayPixelFormatMono1 Then Return DisplayErrorUnsupportedFormat
+		If Not FinishDMA() Then Return DisplayErrorGeneric
+		queuedVCOM = PendingVCOM()
+		lastWireBytes = DMASubmit(dma, frame.Pixels(), frame.Stride(), 0, displayHeight, Null, True, WriteRows | queuedVCOM, queuedVCOM <> vcom)
+		If lastWireBytes < 0 Then
+			queuedVCOM = vcom
+			Return DisplayErrorGeneric
+		End If
+		Return True
+	End Method
+
+	Rem
+	bbdoc: Returns the last changed-frame submission size in wire bytes, zero for an idle frame, or -1 on submission failure.
+	End Rem
+	Method ChangedFrameWireBytes:Int()
+		Return lastWireBytes
+	End Method
+
+	Rem
+	bbdoc: Waits for panel transmission and commits any queued VCOM inversion.
+	End Rem
+	Method FinishDMA:Int()
+		If Not dma Then Return False
+		If Not DMAWait(dma) Then Return False
+		CommitVCOM(queuedVCOM)
+		Return True
+	End Method
+
+	Rem
+	bbdoc: Drains the transfer, releases the SPI controller and frees native storage.
+	about: Call before discarding a DMA display. A powered idle panel still needs VCOM service.
+	End Rem
+	Method CloseDMA:Int()
+		If Not dma Then Return dmaClosed
+		If Not FinishDMA() Or Not DMAClose(dma) Then Return False
+		dma = Null
+		dmaClosed = True
+		initialized = False
+		Return True
+	End Method
+?embedded
+
 	Method Width:Int() Override
 		Return displayWidth
 	End Method
@@ -105,6 +196,14 @@ Type TSharpMemoryDisplay Extends TDisplay
 	End Rem
 	Method Initialize:Int()
 		initialized = False
+?esp32
+		If dmaClosed Then Return False
+		If dma Then
+			If Not FinishDMA() Then Return False
+			initialized = SendCommand(ClearMemory, PendingVCOM())
+			Return initialized
+		End If
+?embedded
 		Local busHz:UInt = SPIGetBaudrate(controller)
 		If Not busHz Or busHz > maximumBusHz Then Return False
 		If Not GPIOInit(chipSelectPin) Or Not GPIOSetOutput(chipSelectPin) Then Return False
@@ -132,6 +231,9 @@ Type TSharpMemoryDisplay Extends TDisplay
 	End Rem
 	Method ServiceVCOM:Int()
 		If Not initialized Then Return False
+?esp32
+		If dma And Not FinishDMA() Then Return False
+?embedded
 		Local nextVCOM:Int = PendingVCOM()
 		If nextVCOM = vcom Then Return True
 		Return SendCommand(0, nextVCOM)
@@ -205,6 +307,20 @@ Type TSharpMemoryDisplay Extends TDisplay
 
 	Private
 	Method SendRows:Int(pixels:Byte Ptr, stride:Int, firstRow:Int, rows:Int, selected:Int)
+?esp32
+		If dma Then
+			If Not FinishDMA() Then Return DisplayErrorGeneric
+			Local mask:Byte Ptr
+			If selected Then mask = Varptr dirtyRows[0]
+			queuedVCOM = PendingVCOM()
+			If DMASubmit(dma, pixels, stride, firstRow, rows, mask, False, WriteRows | queuedVCOM, False) < 0 Then
+				queuedVCOM = vcom
+				Return DisplayErrorGeneric
+			End If
+			If Not FinishDMA() Then Return DisplayErrorGeneric
+			Return True
+		End If
+?embedded
 		Local nextVCOM:Int = PendingVCOM()
 		Local packet:Byte Ptr = Varptr transferBuffer[0]
 		packet[0] = Byte(WriteRows | nextVCOM)
@@ -261,6 +377,13 @@ Type TSharpMemoryDisplay Extends TDisplay
 	End Method
 
 	Method SendCommand:Int(command:Int, nextVCOM:Int)
+?esp32
+		If dma Then
+			If DMASubmit(dma, Null, 0, 0, 0, Null, False, command | nextVCOM, True) < 0 Then Return False
+			queuedVCOM = nextVCOM
+			Return FinishDMA()
+		End If
+?embedded
 		Local packet:Byte[2]
 		packet[0] = Byte(command | nextVCOM)
 		packet[1] = 0

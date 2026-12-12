@@ -857,3 +857,95 @@ void bmx_embedded_display_draw_mono1_mask(uint8_t *pixels, int32_t stride,
         }
     }
 }
+
+/* A slice perpendicular to the colour axis. Coordinates are relative to the
+   original shape, even when only part of a slice is in the raster window. */
+static void gradient_extent(int width, int height, int radius, int horizontal,
+        int index, int *begin, int *end) {
+    int length = horizontal ? width : height;
+    int breadth = horizontal ? height : width;
+    int distance = index < radius ? radius - index : 0;
+    int far = index - (length - radius - 1);
+    /* The solid scan converter includes the whole top-centre row even
+       when a diameter occupies the entire (even) height. */
+    if ((horizontal || index > radius) && far > distance) distance = far;
+    int inset = 0;
+    if (distance > 0) {
+        int64_t square = (int64_t)radius * radius - (int64_t)distance * distance;
+        int low = 0, high = radius;
+        while (low < high) {
+            int mid = low + (high - low + 1) / 2;
+            if ((int64_t)mid * mid <= square) low = mid;
+            else high = mid - 1;
+        }
+        inset = radius - low;
+    }
+    *begin = inset;
+    *end = breadth - inset;
+    if (horizontal && *end <= radius) *end = radius + 1;
+}
+
+static uint32_t gradient_color(int length, int index, uint32_t first, uint32_t last) {
+    if (length == 1) return first;
+    uint32_t color = 0;
+    unsigned span = (unsigned)length - 1;
+    for (unsigned shift = 0; shift <= 16; shift += 8) {
+        unsigned a = (first >> shift) & 255, b = (last >> shift) & 255;
+        unsigned channel;
+        if (span <= 0xffffff)
+            channel = (a * (span - index) + b * index + span / 2) / span;
+        else
+            channel = ((uint64_t)a * (span - index) + (uint64_t)b * index + span / 2) / span;
+        color |= channel << shift;
+    }
+    return color;
+}
+
+uint32_t bmx_gradient_slice(int width, int height, int radius, int horizontal,
+        int index, uint32_t first, uint32_t last, int *begin, int *end) {
+    gradient_extent(width, height, radius, horizontal, index, begin, end);
+    return gradient_color(horizontal ? width : height, index, first, last);
+}
+
+void bmx_gradient_fill(uint8_t *pixels, int stride, int format, int x, int y,
+        int width, int height, int radius, int horizontal, uint32_t first,
+        uint32_t last, int left, int top, int right, int bottom) {
+    /* The visible row nearest the centre contains every other visible row's
+       span. Use its final pixels as the horizontal ramp, even on a short tile. */
+    int64_t centre = (int64_t)y + height / 2;
+    int pattern = centre < top ? top : centre >= bottom ? bottom - 1 : (int)centre;
+    int bytes = is_rgb565(format) ? 2 : 3;
+    int copy_ramp = horizontal && format != 1;
+    for (int step = 0; step < bottom - top; ++step) {
+        int row = top + step;
+        if (copy_ramp) {
+            if (step == 0) row = pattern;
+            else if (row <= pattern) --row;
+        }
+        int lo, hi;
+        gradient_extent(width, height, radius, 0, row - y, &lo, &hi);
+        if (lo < left - x) lo = left - x;
+        if (hi > right - x) hi = right - x;
+        if (lo >= hi) continue;
+        lo += x;
+        hi += x;
+        uint8_t *dst = pixels + (size_t)row * stride;
+        if (copy_ramp && row != pattern) {
+            size_t offset = (size_t)lo * bytes;
+            memcpy(dst + offset, pixels + (size_t)pattern * stride + offset, (size_t)(hi - lo) * bytes);
+        } else if (horizontal) {
+            for (int col = lo; col < hi; ++col) {
+                uint32_t color = gradient_color(width, col - x, first, last);
+                bmx_embedded_display_write_pixel(pixels, stride, format, col, row, color, packed_rgb565(color, format));
+            }
+        } else {
+            uint32_t color = gradient_color(height, row - y, first, last);
+            uint16_t packed = packed_rgb565(color, format);
+            if (is_rgb565(format))
+                bmx_embedded_display_fill_rgb565_pixels(dst + (size_t)lo * 2, hi - lo, packed);
+            else
+                for (int col = lo; col < hi; ++col)
+                    bmx_embedded_display_write_pixel(pixels, stride, format, col, row, color, packed);
+        }
+    }
+}

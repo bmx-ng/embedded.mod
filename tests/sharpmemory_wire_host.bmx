@@ -1,6 +1,8 @@
 SuperStrict
 Framework BRL.StandardIO
 Import Embedded.Drivers.Display
+Import Embedded.UI.Dashboard
+Import Embedded.Drivers.Display.Fonts.Spleen.Size5x8
 
 ' run_partial_host.py inserts the production driver types in this translation unit.
 Const SPIClockPolarity0:Int = 0, SPIClockPhase0:Int = 0, SPIBitOrderMSBFirst:Int = 0
@@ -94,4 +96,33 @@ If panel.PresentRows(Varptr padded[0], 55, 238, 2) <= 0 Or capture[54] <> $a5 Th
 ResetCapture()
 ys[2] = 241
 If panel.PresentRegions(frame, Varptr xs[0], Varptr ys[0], Varptr ws[0], Varptr hs[0], 3) > 0 Or assertions Then RuntimeError "Invalid region"
+Local theme:TUITheme = TUITheme.Dark(Spleen5x8Font())
+theme.screen.background = 0
+theme.label.foreground = $ffffff
+Local ui:TUIContext = TUIContext.CreateDisplayOnlyWithBuffer(frame,panel,theme)
+Local table:TUITable = TUITable.Create(3,[140,120,140],42)
+ui.Root().Add(table)
+table.SetCell(1,1,"19.8")
+ResetCapture()
+If ui.Present() <= 0 Then RuntimeError "Sharp initial table"
+Local previous:TDisplayBuffer = panel.CreateBuffer()
+For Local sample:Int = 0 Until 2
+	MemCopy(previous.Pixels(),frame.Pixels(),Size_T(frame.Size()))
+	ResetCapture()
+	If sample = 0 Then table.SetCell(1,1,"20.1") Else table.SetAlarm(1,True)
+	If ui.Present() <= 0 Then RuntimeError "Sharp table update"
+	If used <> 42*52+2 Or assertions <> 1 Then RuntimeError "Sharp table row count"
+	Local changed:Int
+	For Local row:Int = 0 Until frame.Height()
+		For Local col:Int = 0 Until frame.Stride()
+			Local pos:Int = row*frame.Stride()+col
+			If previous.Pixels()[pos] <> frame.Pixels()[pos] Then
+				changed :+ 1
+				Exit
+			End If
+		Next
+	Next
+	If changed < 1 Or changed > 42 Then RuntimeError "Mono1 table was not visible"
+	Print "SHARP_TABLE,sample="+sample+",rows="+((used-2)/52)+",bytes="+used+",changed_rows="+changed
+Next
 Print "Sharp row packet tests: PASS"

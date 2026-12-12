@@ -23,6 +23,10 @@ Import "native/graphics2d_math.c"
 Private
 
 Extern "C"
+	Function _GradientFill(p:Byte Ptr, stride:Int, format:Int, x:Int, y:Int, w:Int, h:Int, radius:Int, horizontal:Int, ..
+		first:UInt, last:UInt, l:Int, t:Int, r:Int, b:Int) = "bmx_gradient_fill"
+	Function _GradientSlice:UInt(w:Int, h:Int, radius:Int, horizontal:Int, index:Int, first:UInt, last:UInt, ..
+		start:Int Var, finish:Int Var) = "bmx_gradient_slice"
 	Function _CoveragePolyline(pixels:Byte Ptr,stride:Int,format:Int,color:UInt,left:Int,top:Int,right:Int,bottom:Int, ..
 		xs:Int Ptr,ys:Int Ptr,count:Int,offsetX:Int,offsetY:Int) = "bmx_coverage_polyline"
 	Function _GraphicsSin:Double(degrees:Double) = "bmx_graphics2d_sin"
@@ -69,6 +73,9 @@ Rem
 bbdoc: Selects unrotated logical drawing.
 End Rem
 Const GraphicsRotation0:Int = DisplayOrientation0
+
+Const GraphicsGradientHorizontal:Int = 1
+Const GraphicsGradientVertical:Int = 2
 
 Rem
 bbdoc: Selects logical drawing rotated 90 degrees clockwise.
@@ -1378,6 +1385,61 @@ Type TEmbedded2DContext Final
 		' the lower arc begins on the following row without a one-pixel seam.
 		If bottomCenter > topCenter Then ..
 			FillRect(x, topCenter + 1, width, bottomCenter - topCenter)
+	End Method
+
+	Rem
+	bbdoc: Fills a rectangle with an opaque two-stop RGB gradient.
+	about: Specify GraphicsGradientHorizontal or GraphicsGradientVertical. The first and last
+	pixels along that axis take the endpoint colours. A one-pixel axis takes the first colour.
+	Clipping preserves the gradient's position within the original shape.
+	End Rem
+	Method FillRectGradient(x:Int, y:Int, width:Int, height:Int, first:UInt, last:UInt, axis:Int = GraphicsGradientVertical)
+		FillRoundRectGradient(x,y,width,height,0,first,last,axis)
+	End Method
+
+	Rem
+	bbdoc: Fills a rounded rectangle with the same two-stop colour ramp as FillRectGradient().
+	about: Radius is clamped to half the shorter side. The current drawing colour is preserved.
+	End Rem
+	Method FillRoundRectGradient(x:Int, y:Int, width:Int, height:Int, radius:Int, first:UInt, last:UInt, axis:Int = GraphicsGradientVertical)
+		If Not target Or width <= 0 Or height <= 0 Or radius < 0 Then Return
+		If axis <> GraphicsGradientHorizontal And axis <> GraphicsGradientVertical Then Return
+		radius = Min(radius, Min(width,height)/2)
+		x :+ originX
+		y :+ originY
+		Local l:Int = Max(x,viewportX), t:Int = Max(y,viewportY)
+		Local r:Int = Min(Long(x)+width,Long(viewportX)+viewportWidth)
+		Local b:Int = Min(Long(y)+height,Long(viewportY)+viewportHeight)
+		If l >= r Or t >= b Then Return
+		MarkDirtyLogical(l,t,r-l,b-t)
+		Local raster:TDisplayBuffer = DrawingTarget()
+		Local horizontal:Int = axis = GraphicsGradientHorizontal
+		If raster = target Then
+			Local wx:Int, wy:Int
+			Local window:TDisplayBuffer = target.RasterWindow(wx,wy)
+			If window And window.Pixels() Then
+				l = Max(l-wx,0); t = Max(t-wy,0)
+				r = Min(r-wx,window.Width()); b = Min(b-wy,window.Height())
+				If l < r And t < b Then _GradientFill(window.Pixels(),window.Stride(),window.Format(), ..
+					x-wx,y-wy,width,height,radius,horizontal,first,last,l,t,r,b)
+				Return
+			End If
+		End If
+		' Virtual rasters and transformed views retain their normal FillRect mapping.
+		Local start:Int, finish:Int
+		If horizontal Then
+			For Local col:Int = l Until r
+				Local color:UInt = _GradientSlice(width,height,radius,True,col-x,first,last,start,finish)
+				start = Max(t,y+start); finish = Min(b,y+finish)
+				If start < finish Then raster.FillRect(col,start,1,finish-start,color)
+			Next
+		Else
+			For Local row:Int = t Until b
+				Local color:UInt = _GradientSlice(width,height,radius,False,row-y,first,last,start,finish)
+				start = Max(l,x+start); finish = Min(r,x+finish)
+				If start < finish Then raster.FillRect(start,row,finish-start,1,color)
+			Next
+		End If
 	End Method
 
 	Rem
@@ -2723,6 +2785,20 @@ param: The corner radius in pixels.
 End Rem
 Function FillRoundRect(x:Int, y:Int, width:Int, height:Int, radius:Int)
 	Default2DContext().FillRoundRect(x, y, width, height, radius)
+End Function
+
+Rem
+bbdoc: Fills a rectangle with a two-stop gradient on the default graphics context.
+End Rem
+Function FillRectGradient(x:Int, y:Int, width:Int, height:Int, first:UInt, last:UInt, axis:Int = GraphicsGradientVertical)
+	Default2DContext().FillRectGradient(x,y,width,height,first,last,axis)
+End Function
+
+Rem
+bbdoc: Fills a rounded rectangle with a two-stop gradient on the default graphics context.
+End Rem
+Function FillRoundRectGradient(x:Int, y:Int, width:Int, height:Int, radius:Int, first:UInt, last:UInt, axis:Int = GraphicsGradientVertical)
+	Default2DContext().FillRoundRectGradient(x,y,width,height,radius,first,last,axis)
 End Function
 
 Rem

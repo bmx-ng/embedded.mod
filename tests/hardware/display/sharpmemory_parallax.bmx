@@ -11,17 +11,11 @@ Extern "C"
 	Function InitArt() = "sharp_scroll_art_init"
 	Function Landscape(p:Byte Ptr,stride:Int,phase:Int) = "sharp_scroll_draw"
 	Function FrameHash:UInt(p:Byte Ptr,stride:Int) = "sharp_scroll_hash"
-	Function ChangedRuns:Int(p:Byte Ptr,previous:Byte Ptr,tops:Int Ptr,heights:Int Ptr) = "sharp_scroll_runs"
-	Function OpenDMA:Int(hz:Int,buffers:Int,diff:Int) = "sharp_scroll_open"
-	Function Slot:Byte Ptr(index:Int) = "sharp_scroll_slot"
-	Function StartDMA:Int(index:Int,diff:Int) = "sharp_scroll_start"
-	Function FinishDMA:Int() = "sharp_scroll_finish"
-	Function CloseDMA:Int() = "sharp_scroll_close"
 End Extern
 
 Const Frames:Int = 48
 Global reference:UInt[Frames]
-Global rates:Int[] = [2000000,2500000,3000000,4000000]
+Const BusHz:Int = 2000000
 
 Function Check(ok:Int)
 	If ok <= 0 Then RuntimeError "Parallax benchmark failed"
@@ -50,150 +44,79 @@ Function Report(mode:String,hz:Int,start:ULong,drawUs:ULong,waitUs:ULong,bytes:I
 		",wait_us="+waitUs+",bytes="+bytes+",allocations="+allocations+",final_hash="+reference[Frames-1]
 End Function
 
-Function Blocking(panel:TSharpMemoryDisplay,g:TEmbedded2DContext,hz:Int,diff:Int)
-	Local xs:Int[240],ys:Int[240],ws:Int[240],hs:Int[240]
+Function Queued(panel:TSharpMemoryDisplay, g:TEmbedded2DContext)
 	Local frame:TDisplayBuffer = g.RenderTarget()
-	Local previous:Byte[]
-	If diff Then previous = New Byte[12000]
-	For Local i:Int = 0 Until 240
-		ws[i]=400
-	Next
 	Draw(g,0,"SKY POST   /   NORTH RIDGE")
-	Check(panel.Present(frame))
-	If diff Then MemCopy(Varptr previous[0],frame.Pixels(),12000)
+	Check(panel.BeginChangedFrame(frame))
+	Check(panel.FinishDMA())
 	Local drawUs:ULong, waitUs:ULong, bytes:Int
-	Local mode:String="driver_full"
-	If diff Then mode="driver_diff"
-	Local allocs:UInt=ArenaAllocationCount()
-	Local start:ULong=MonotonicMicroseconds()
-	For Local i:Int=0 Until Frames
-		Local t:ULong=MonotonicMicroseconds()
+	Local allocs:UInt = ArenaAllocationCount()
+	Local start:ULong = MonotonicMicroseconds()
+	For Local i:Int = 0 Until Frames
+		Local t:ULong = MonotonicMicroseconds()
 		Draw(g,i+1,"SKY POST   /   NORTH RIDGE")
-		drawUs:+MonotonicMicroseconds()-t
-		Check(FrameHash(frame.Pixels(),50)=reference[i])
-		t=MonotonicMicroseconds()
-		If diff Then
-			Local count:Int=ChangedRuns(frame.Pixels(),Varptr previous[0],Varptr ys[0],Varptr hs[0])
-			If count Then
-				Check(panel.PresentRegions(frame,Varptr xs[0],Varptr ys[0],Varptr ws[0],Varptr hs[0],count))
-				bytes:+2
-				For Local n:Int=0 Until count
-					bytes:+52*hs[n]
-				Next
-				MemCopy(Varptr previous[0],frame.Pixels(),12000)
-			Else
-				Check(panel.ServiceVCOM())
-			End If
-		Else
-			Check(panel.Present(frame))
-			bytes:+12482
-		End If
-		waitUs:+MonotonicMicroseconds()-t
+		drawUs :+ MonotonicMicroseconds()-t
+		Check(FrameHash(frame.Pixels(),frame.Stride()) = reference[i])
+		t = MonotonicMicroseconds()
+		Check(panel.BeginChangedFrame(frame))
+		bytes :+ panel.ChangedFrameWireBytes()
+		If i = Frames-1 Then Check(panel.FinishDMA())
+		waitUs :+ MonotonicMicroseconds()-t
 		Delay(0)
 	Next
-	Report(mode,hz,start,drawUs,waitUs,bytes,allocs)
+	Report("driver_dma_overlap_diff",BusHz,start,drawUs,waitUs,bytes,allocs)
 End Function
 
-Function Queued(hz:Int,count:Int,diff:Int = False)
-	Local actual:Int=OpenDMA(hz,count,diff)
-	Check(actual)
-	Local g:TEmbedded2DContext[2]
-	For Local i:Int=0 Until count
-		g[i]=Context(TDisplayBuffer.CreateExternal(400,240,DisplayPixelFormatMono1,Slot(i),52))
-	Next
-	Local mode:String="dma_serial"
-	If count=2 Then mode="dma_overlap"
-	If diff Then
-		mode="dma_overlap_diff"
-		Draw(g[1],0,"SKY POST   /   NORTH RIDGE")
-		Check(StartDMA(1,False))
-		Check(FinishDMA())
-	End If
-	Local bytes:Int
-	Local drawUs:ULong,waitUs:ULong
-	Local allocs:UInt=ArenaAllocationCount()
-	Local start:ULong=MonotonicMicroseconds()
-	For Local i:Int=0 Until Frames
-		Local slotIndex:Int=i Mod count
-		Local t:ULong=MonotonicMicroseconds()
-		Draw(g[slotIndex],i+1,"SKY POST   /   NORTH RIDGE")
-		drawUs:+MonotonicMicroseconds()-t
-		Check(FrameHash(Slot(slotIndex),52)=reference[i])
-		t=MonotonicMicroseconds()
-		If count=2 And i>0 Then Check(FinishDMA())
-		Local sent:Int=StartDMA(slotIndex,diff)
-		Check(sent)
-		bytes:+sent
-		If count=1 Or i=Frames-1 Then Check(FinishDMA())
-		waitUs:+MonotonicMicroseconds()-t
-		Delay(0)
-	Next
-	Report(mode,actual,start,drawUs,waitUs,bytes,allocs)
-	Check(CloseDMA())
+Function VerifyDMA(panel:TSharpMemoryDisplay, frame:TDisplayBuffer)
+	Check(panel.BeginChangedFrame(frame))
+	Check(panel.ChangedFrameWireBytes() = 12482)
+	Local pixels:Byte Ptr = frame.Pixels()
+	pixels[0] :~ $80
+	pixels[239*frame.Stride()] :~ $01
+	Check(panel.BeginChangedFrame(frame))
+	Check(panel.ChangedFrameWireBytes() = 106)
+	Check(panel.BeginChangedFrame(frame))
+	Check(panel.ChangedFrameWireBytes() <= 2)
+	pixels[0] :~ $80
+	Check(panel.PresentRegion(frame,0,0,1,1))
+	Check(panel.BeginChangedFrame(frame))
+	Check(panel.ChangedFrameWireBytes() <= 2)
+	Check(panel.FinishDMA())
 End Function
 
 InitArt()
-Local panel:TSharpMemoryDisplay=OpenSharpMemoryPanel()
-Local g:TEmbedded2DContext=Context(RenderTarget())
-For Local i:Int=0 Until Frames
+Local config:TSharpMemoryConfig = TSharpMemoryConfig.Adafruit400x240()
+Local panel:TSharpMemoryDisplay = TSharpMemoryDisplay.OpenDMA(Controller,ClockPin,TransmitPin,ChipSelectPin,config,BusHz)
+If Not panel Then RuntimeError "Unable to open the Sharp DMA display"
+Local frame:TDisplayBuffer = panel.CreateBuffer()
+Local g:TEmbedded2DContext = Context(frame)
+VerifyDMA(panel,frame)
+For Local i:Int = 0 Until Frames
 	Draw(g,i+1,"SKY POST   /   NORTH RIDGE")
-	reference[i]=FrameHash(RenderTarget().Pixels(),50)
+	reference[i] = FrameHash(frame.Pixels(),frame.Stride())
 Next
-For Local i:Int=0 Until rates.Length
-	Local actual:Int=Int(SPISetBaudrate(Controller,UInt(rates[i])))
-	Check(actual)
-	Blocking(panel,g,actual,False)
-	Blocking(panel,g,actual,True)
-Next
-Check(SPIDeinit(Controller))
-For Local i:Int=0 Until rates.Length
-	Queued(rates[i],1)
-	Queued(rates[i],2)
-	Queued(rates[i],2,True)
-Next
+Queued(panel,g)
+frame.Pixels()[0] :~ $80
+Check(panel.BeginChangedFrame(frame))
+Check(panel.CloseDMA())
+Check(panel.CloseDMA())
+panel = TSharpMemoryDisplay.OpenDMA(Controller,ClockPin,TransmitPin,ChipSelectPin,config,BusHz)
+If Not panel Then RuntimeError "Unable to reopen the Sharp DMA display"
 Print "SCROLL,done"
 
-' A finite, labelled visual sweep; return to rated 2 MHz for continuous play.
-panel=OpenSharpMemoryPanel()
-g=Context(RenderTarget())
 Local phase:Int
-For Local i:Int=0 Until rates.Length
-	Local actual:Int=Int(SPISetBaudrate(Controller,UInt(rates[i])))
-	Check(actual)
-	Local label:String="SKY POST   /   "+(actual/1000)+" kHz   /   VISUAL CHECK"
-	Local untilTime:ULong=MonotonicMilliseconds()+6000
-	While MonotonicMilliseconds()<untilTime
-		Draw(g,phase,label)
-		Check(panel.Present(g.RenderTarget()))
-		phase:+1
-		Delay(0)
-	Wend
-Next
-Check(SPIDeinit(Controller))
-Check(OpenDMA(2000000,2,True))
-Local live:TEmbedded2DContext[2]
-For Local i:Int=0 Until 2
-	live[i]=Context(TDisplayBuffer.CreateExternal(400,240,DisplayPixelFormatMono1,Slot(i),52))
-Next
-Local label:String="SKY POST   /   NORTH RIDGE   /   2 MHz"
-Draw(live[1],phase,label)
-Check(StartDMA(1,False))
-Local front:Int=1
-Local deadline:ULong=MonotonicMicroseconds()
+Local deadline:ULong = MonotonicMicroseconds()
 Print "SCROLL,rated_demo"
 While True
-	phase:+1
-	Local back:Int=1-front
-	Draw(live[back],phase,label)
-	Check(FinishDMA())
-	Check(StartDMA(back,True))
-	front=back
-	deadline:+33333
-	Local now:ULong=MonotonicMicroseconds()
-	If now<deadline Then
+	Draw(g,phase,"SKY POST   /   NORTH RIDGE   /   2 MHz")
+	Check(panel.BeginChangedFrame(frame))
+	phase :+ 1
+	deadline :+ 33333
+	Local now:ULong = MonotonicMicroseconds()
+	If now < deadline Then
 		SleepMicroseconds(deadline-now)
 	Else
-		deadline=now
+		deadline = now
 	End If
 	Delay(0)
 Wend
