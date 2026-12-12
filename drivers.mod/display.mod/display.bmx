@@ -220,10 +220,12 @@ Function DisplayMinimumStride:Int(width:Int, format:Int)
 
 	Select format
 		Case DisplayPixelFormatMono1
-			Return (width + 7) / 8
+			Return ((width - 1) Shr 3) + 1
 		Case DisplayPixelFormatRGB565, DisplayPixelFormatRGB565BE
+			If width > $7fffffff / 2 Then Return 0
 			Return width * 2
 		Case DisplayPixelFormatRGB888
+			If width > $7fffffff / 3 Then Return 0
 			Return width * 3
 	End Select
 
@@ -244,6 +246,7 @@ Type TDisplayBuffer
 	Field bufferFormat:Int
 	Field storage:Byte[]
 	Field externalStorage:Byte Ptr
+	Field externalScratchBytes:Int
 	Field bufferSize:Int
 	Field arcGeometry:Int[]
 
@@ -298,6 +301,20 @@ Type TDisplayBuffer
 		result.externalStorage = pixels
 		result.bufferSize = Int(size)
 		Return result
+	End Function
+
+	Rem
+	bbdoc: Wraps a fixed external allocation that may be reshaped with SetPackedLayout.
+	about: The pointer must remain valid for the buffer's lifetime. Capacity is
+	in bytes; every packed layout is checked against it. Scratch views cannot
+	be retargeted. Ordinary CreateExternal views retain their fixed layout.
+	End Rem
+	Function CreateExternalScratch:TDisplayBuffer(width:Int, height:Int, format:Int, pixels:Byte Ptr, capacity:Int)
+		Local stride:Int = DisplayMinimumStride(width, format)
+		If stride <= 0 Or height <= 0 Or Long(stride) * height > capacity Then Return Null
+		Local scratch:TDisplayBuffer = CreateExternal(width, height, format, pixels, stride)
+		If scratch Then scratch.externalScratchBytes = capacity
+		Return scratch
 	End Function
 
 	Rem
@@ -374,16 +391,16 @@ Type TDisplayBuffer
 	End Method
 
 	Rem
-	bbdoc: Changes the row layout of managed scratch storage without reallocating it.
-	about: The dimensions must fit in the original byte array. This reinterprets
+	bbdoc: Changes the row layout of managed or explicitly bounded external scratch storage without reallocating it.
+	about: The dimensions must fit in the original storage capacity. This reinterprets
 	existing bytes. Redraw after changing layout. Complete pending transfers
 	before changing a buffer used for DMA.
 	End Rem
 	Method SetPackedLayout:Int(width:Int, height:Int)
-		If Not storage Or width <= 0 Or height <= 0 Then Return False
+		If width <= 0 Or height <= 0 Then Return False
 		Local bits:Int = DisplayPixelFormatBits(bufferFormat)
 		Local stride:Long = (Long(width) * bits + 7) / 8
-		If stride <= 0 Or stride > storage.Length / height Then Return False
+		If stride <= 0 Or stride > Max(storage.Length, externalScratchBytes) / height Then Return False
 		bufferWidth = width
 		bufferHeight = height
 		bufferStride = Int(stride)
@@ -400,7 +417,7 @@ Type TDisplayBuffer
 	retargeted.
 	End Rem
 	Method RetargetExternal:Int(pixels:Byte Ptr)
-		If storage.length Or Not externalStorage Or Not pixels Then Return False
+		If storage.length Or externalScratchBytes Or Not externalStorage Or Not pixels Then Return False
 		externalStorage = pixels
 		Return True
 	End Method

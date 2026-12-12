@@ -1442,3 +1442,284 @@ Full-frame hashes matched the prior firmware for every slider value 14–51 at
 both angles in separate validation sweeps.
 
 [Paired samples and all framebuffer hashes](results/esp32_s31_korvo_1_2026-12-10_label_damage.log)
+
+### Bounded dialog opacity over a changing Korvo gauge
+
+`ui_group_opacity_korvo.bmx` changes the gauge beneath a stationary 176×96
+dialog. The translucent overlay host allows underlay damage to repaint. Each
+case uses the same gauge sequence, five measured updates after two warmups,
+and one synchronized swap per update. Timings are means in milliseconds on
+the S31 Korvo-1 at -Og. The total includes preparation, rendering and
+presentation after synchronizing the start to VSYNC. Hashing is outside the
+timer. Both paths repaint 29,744 dirty pixels per measured update.
+
+| Opacity (0–255) | Direct render | Direct total | 24-row render and strip copy | 24-row total |
+|---|---:|---:|---:|---:|
+| No dialog | 8.93 | 28.93 | 68.77 | 85.41 |
+| 0 | 9.34 | 28.95 | 72.92 | 85.43 |
+| 64 | 15.06 | 28.94 | 80.99 | 96.76 |
+| 128 | 15.07 | 28.94 | 81.00 | 96.76 |
+| 192 | 15.06 | 28.93 | 80.99 | 96.76 |
+| 255 | 10.64 | 28.94 | 76.20 | 91.11 |
+
+The group's fixed RGB565 raster costs 33,792 bytes in the managed PSRAM heap.
+The 24-row destination adds 38,400 bytes of internal SRAM. Both modes use two
+768,000-byte PSRAM scanout buffers. These figures are pixel storage, excluding
+widget objects and allocator overhead. Opacity changes reuse the raster.
+
+At 128 opacity, using the RGB565 native blitter on a translated strip reduced
+mean strip rendering from 2,039 ms to 81 ms. Each timed frame retained its
+reference hash. All five gauge values matched between direct and strip at
+each opacity, zero matched the unobstructed scene, and every dismissal
+restored the no-dialog final hash of 3186420439. After verification the board
+runs the half-opacity gauge demo continuously.
+
+[Paired timing samples and framebuffer hashes](results/esp32_s31_korvo_1_2026-12-11_group_opacity.log)
+
+### Reversing a timed group fade on the Korvo
+
+`ui_group_fade_korvo.bmx` samples group opacity once per update, moves the
+gauge, then presents one synchronized RGB565 swap. It first fades 0 → 255 → 0
+at a full-range travel time of one second, then reverses a second fade at the
+first update at or after 500 ms. The capture records the interval between
+consecutive completed presentations. It excludes the initial update, hashing
+and serial reporting. Both runs used -Og, two PSRAM scanout buffers and the
+same 176×96 cached dialog.
+
+| Render target | Fade | Turn time (ms) | Peak opacity | Intervals | Mean interval (ms) | 95th percentile (ms) |
+|---|---|---:|---:|---:|---:|---:|
+| Direct | Complete | 1,018 | 255 | 72 | 28.25 | 28.44 |
+| Direct | Midway reversal | 509 | 130 | 36 | 28.26 | 28.44 |
+| 24-row strip | Complete | 1,018 | 255 | 24 | 84.76 | 84.98 |
+| 24-row strip | Midway reversal | 510 | 130 | 13 | 84.78 | 85.12 |
+
+Each dismissal matched an unobstructed full redraw captured before the sweep
+at the same gauge value. The complete fades ended at value 73 with hash
+781533320. The midway reversals ended at value 27 with hash 1336820000.
+After the checks the direct-render demo repeats both sequences.
+
+[Per-update opacity, presentation intervals in microseconds and hashes](results/esp32_s31_korvo_1_2026-12-11_timed_fade.log)
+
+### Where the Korvo fade spends its frame time
+
+The phase launcher replays 32 identical gauge/opacity pairs after three
+warmups with one preserving two-buffer swap per update at -Og. Timing and
+full-frame hashing use separate passes. The RGB driver's optional task-side
+trace (esp32.mod commit `8c186d0`) brackets its blocking frame-complete
+semaphore take. The gauge and cached dialog times bracket their widget
+draws. Copy time covers the strip-to-PSRAM copy. Other work includes update,
+traversal, setup, submission and preservation of dirty pixels for the next
+back buffer. The table gives same-binary means in milliseconds.
+
+| Layout | Arc / tick cache bytes | Tiles | Gauge | Dialog | Strip copy | Frame wait | Other | Total |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Direct | 0 / 0 | – | 6.71 | 6.32 | 0 | 10.86 | 4.33 | 28.23 |
+| Fixed 24 rows | 0 / 0 | 8 | 50.87 | 7.79 | 0.97 | 9.12 | 15.98 | 84.73 |
+| Fixed 24 rows | 4096 / 0 | 8 | 15.99 | 7.89 | 0.95 | 15.63 | 16.01 | 56.48 |
+| Fixed 24 rows | 4096 / 176 | 8 | 10.46 | 7.80 | 0.96 | 20.76 | 15.62 | 55.60 |
+| Adaptive | 4096 / 176 | 2 | 3.97 | 6.52 | 0.89 | 9.74 | 7.11 | 28.23 |
+
+All strip runs reserved the same 38,400 bytes of internal SRAM. The optional
+caches cost another 4,272 bytes of managed payload with both enabled. Packing
+a narrow region into taller tiles reduces repeated widget traversal and gauge
+drawing. Full-width damage still has 24 rows per tile. Finishing the fixed-row
+work earlier sometimes just lengthens the wait for the next scanout boundary.
+
+All controls matched the original direct RGB565 hash at each of 32 states
+and the post-dismissal hash of 1619791689. In a separate clock-driven run
+without the profiling hook, the full fade averaged 28.25 ms direct, 55.75 ms
+with both caches and fixed strips, and 28.25 ms adaptive. The midway reversal
+averaged 28.26, 55.10 and 28.26 ms respectively. Dismissal matched the
+unobstructed gauge in all six cases (781533320 at value 73 and 1336820000 at
+value 27). The board repeats the adaptive demo.
+
+[Raw per-state hashes, phase samples and live cadence](results/esp32_s31_korvo_1_2026-12-11_fade_phases.log).
+PHASE columns are layout rows, frame index, gauge, dialog, strip copy,
+frame wait, update through render, presentation, total, and tile count.
+All raw times are microseconds.
+
+### Embedded.UI partial dashboard with adaptive tiles
+
+`ui_adaptive_dashboard_korvo.bmx` runs the retained dashboard through
+`TPartialUIContext.Present()`. Fixed and adaptive modes each use 38,400
+bytes of internal SRAM, a 4,096-byte arc cache and a 176-byte tick cache.
+The Korvo copies each tile into its RGB565 PSRAM back buffer and presents
+the dashboard's dirty rectangles in one synchronized swap per update. The
+direct framebuffer supplies the reference hashes.
+
+| Workload | Mean tiles, fixed → adaptive | Mean pixels copied | Render and tile copy (ms) | Total update (ms) |
+|---|---:|---:|---:|---:|
+| Dashboard tick | 25.71 → 9 | 106,769 | 58.71 → 28.05 | 88.88 → 60.60 |
+| Full redraw | 20 → 20 | 384,000 | 91.56 → 91.37 | 128.73 → 128.74 |
+
+Means cover seven updates after two warmups per case, following the standard
+status-update prelude, at -Og. Timing starts after alignment to VSYNC and stops
+after the preserving swap. The full-width redraw fills the same 800×24 tile
+in both modes. All seven tick hashes and all seven full-redraw hashes matched
+direct rendering in both partial modes. The full redraw hash was 3587622774.
+
+[Per-update timings, tile counts and framebuffer hashes](results/esp32_s31_korvo_1_2026-12-11_ui_adaptive_dashboard.log)
+
+### Adaptive dashboard tick phase profile
+
+On the S31 Korvo-1, the panel period averaged 28.252 ms across 16 VSYNCs.
+The dashboard used nine tiles per tick, a 38,400-byte internal workspace, two
+RGB565 PSRAM scanout buffers and a preserving swap. Each timed update starts
+after a fresh VSYNC. Means below cover seven deterministic states after two
+warmups. Rebuild the same launcher with the staged sdkconfig optimization set
+to DEBUG for `-Og` and PERF for `-O2`, as in the paired comparison above.
+The speed build used `-O2` for all 55 main-component C compilation commands.
+
+| Tick, widget probes disabled (ms) | -Og | -O2 |
+| --- | ---: | ---: |
+| Start to swap request, including tile copies | 28.38 | 24.95 |
+| Driver frame-complete wait | 26.95 | 2.12 |
+| Preserve next PSRAM back buffer | 4.77 | 4.76 |
+| Other presentation overhead | 0.48 | 0.50 |
+| Total | 60.58 | 32.33 |
+
+All seven speed-build ticks completed the swap one refresh earlier. Preservation
+runs after frame completion, so it contributes to return latency. The seven
+full redraws also gained one period, from 128.75 to 100.50 ms on average.
+
+A separate pass timed DrawScene around each tile, with nested timers for the
+gauge and chart. The baseline tick spent 17.65 ms inside DrawScene (5.23 ms
+gauge, 3.22 ms chart), 2.99 ms copying tiles, 0.84 ms preparing the update,
+8.73 ms in remaining pre-submit work, 25.11 ms waiting, 4.77 ms preserving
+and 0.49 ms elsewhere in presentation. This residual includes partial-renderer
+and submission overhead outside the timed scene and memory copies. At -O2
+the tree took 15.72 ms and tile copies took 2.98 ms. The extra timers moved
+five of seven optimized ticks past the deadline. Use the probe-disabled pass
+for cadence. These are isolated updates synchronized to VSYNC, not a sustained
+animation frame-rate measurement.
+
+Direct, fixed-strip, adaptive and profiled adaptive outputs reproduced the
+saved per-state tick and full-redraw hashes in both builds.
+[Baseline samples](results/esp32_s31_korvo_1_2026-12-11_dashboard_phase_before.log)
+and [speed-build samples](results/esp32_s31_korvo_1_2026-12-11_dashboard_phase_speed.log).
+
+### Adaptive tile clear and VSYNC headroom
+
+The Korvo phase probe timed consecutive sections of PresentRegionOnColor for
+each damaged region. The original 8.73 ms residual at -Og measured 9.41 ms
+with the added timers. The figures below are actual seven-tick means in ms.
+Scene dispatch subtracts the nested DrawScene timer. Local submission subtracts
+the nested SRAM-to-PSRAM copy timer. The last row before the total includes
+UI scheduling, region dispatch and time outside the instrumented boundaries.
+
+| Before swap, excluding preparation, widgets and pixel copies | -Og before | -O2 before | -O2 after |
+| --- | ---: | ---: | ---: |
+| Region checks, root transform and mapping | 1.25 | 1.16 | 1.22 |
+| Packed layout and first tile setup | 0.35 | 0.32 | 0.24 |
+| Tile clear | 3.97 | 3.34 | 0.50 |
+| Save state, set viewport and map tile bounds | 1.24 | 1.04 | 0.83 |
+| Scene dispatch and timing overhead | 0.30 | 0.38 | 0.30 |
+| Restore state | 0.55 | 0.28 | 0.31 |
+| Local submission outside pixel copy | 0.85 | 0.64 | 0.60 |
+| Tile loop and region finish | 0.28 | 0.34 | 0.36 |
+| Outside timed regions | 0.61 | 0.48 | 0.50 |
+| Total residual | 9.41 | 7.98 | 4.85 |
+
+All supported adaptive formats encode black with zero bytes. Clearing the
+packed raster's current Size() in one memory operation avoids routing a zero
+clear through the rectangle fill path. The nonzero background path retains
+its color conversion, and fixed strips retain their buffer's Clear behavior.
+The workspace still uses 38,400 bytes and the dashboard still copies nine
+tiles per tick.
+
+With tile and widget timers disabled, the same-session -O2 control and
+optimized builds submitted at 24.955 and 23.497 ms on average. Against the
+28.252 ms panel period, nominal headroom grew from 3.30 to 4.76 ms. Minimum
+headroom across the seven states grew from 2.42 to 3.90 ms. The actual mean
+frame-complete wait after driver submission grew from 2.11 to 3.55 ms.
+Total updates averaged 32.33 and 32.32 ms, including 4.76 ms preservation.
+Each tick and full redraw matched the saved direct framebuffer hash. Use the
+production runs for headroom. The isolated clear speedup comes from separately
+linked, more heavily instrumented builds.
+
+To instrument the launcher and renderer in a benchmark checkout, run
+`git apply benchmarks/graphics2d/korvo_tile_phase_probes.patch` from the repository root. Use the same build and optimization settings as the
+preceding dashboard profile. The serial DETAIL and PHASE records share case
+and sample indices.
+[Detailed -Og baseline](results/esp32_s31_korvo_1_2026-12-11_tile_clear_og-phase.log),
+[detailed -O2 baseline](results/esp32_s31_korvo_1_2026-12-11_tile_clear_speed-phase.log),
+[detailed -O2 optimized](results/esp32_s31_korvo_1_2026-12-11_tile_clear_after-phase.log),
+[original control](results/esp32_s31_korvo_1_2026-12-11_tile_clear_control.log)
+and [optimized control](results/esp32_s31_korvo_1_2026-12-11_tile_clear_final.log).
+
+### Continuous adaptive dashboard cadence
+
+Build `ui_continuous_dashboard_korvo.bmx` at -O2 for the S31 Korvo-1 using
+the preceding dashboard configuration. The RGB driver needs the optional
+VSYNC trace hook (esp32.mod commit `8c186d0`). All 56 main-component C files
+in the captured build used -O2. The benchmark uses the 38,400-byte SRAM
+workspace, 4 KiB arc cache, 176-byte tick cache, 512 KiB managed PSRAM heap
+and two RGB565 PSRAM scanout buffers. The status prelude and two tick warmups
+match the isolated benchmark.
+
+Each sweep advances the gauge, chart, progress and indicators through 240
+consecutive ticks. The chart reaches its 64-sample capacity and rolls.
+The next tick starts as soon as the preserving swap returns. An ISR counts
+physical VSYNC edges. Each interval runs from one swap return to the next,
+including the copy into the next back buffer. A difference of two VSYNCs
+means the previous dashboard state stayed on screen for one extra refresh.
+Sample zero uses the final warmup's swap return as its starting point.
+The timed loop buffers counters and does all serial reporting afterward.
+
+| Collection policy | Refreshes for 240 ticks | Missed | Ticks/s | Median interval | 95th percentile | Maximum |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Automatic | 579 | 339 | 14.67 | 57.19 ms | 113.91 ms | 142.18 ms |
+| Collect every 16 ticks, cost included | 473 | 233 | 17.96 | 55.99 ms | 57.38 ms | 57.45 ms |
+
+Both runs measured 35.39 physical refreshes/s and caught the immediately
+following refresh on seven ticks. With automatic collection, 180 intervals
+spanned two refreshes, seven spanned three, 39 spanned four, and seven spanned
+five. Work before swap submission rose from 23.25 ms over the first 32 ticks
+to 102.70 ms over the last 32. The run allocated 960 strings and performed
+zero collections. With periodic collection the same windows averaged 23.14
+and 24.03 ms. This run performed 15 collections. These counters show the
+sensitivity to collection policy; they do not attribute time to a particular
+allocator call.
+
+In the periodic run, the mean interval included 23.94 ms through submission,
+5.25 ms preserving the next back buffer, 0.46 ms of other presentation work
+and 26.03 ms waiting for frame completion. Excluding that wait leaves 29.65 ms
+of work against a 28.25 ms refresh period. An isolated tick synchronized after
+the previous preservation can therefore catch a refresh that a continuous
+tick misses.
+
+Both timed runs checked their final whole-buffer hash after stopping the
+clock. A separate adaptive replay matched the direct RGB565 framebuffer on
+all 240 ticks. The first seven hashes matched the historical sequence and
+tick 239 ended at 185133522. After verification the firmware runs the live
+dashboard with the normal automatic collection policy.
+[Per-tick cadence, collection counters and hashes](results/esp32_s31_korvo_1_2026-12-11_continuous_dashboard.log).
+
+### Continuous dashboard with allocation-free gauge value text
+
+The adaptive tick paints the gauge value twice. Each replay formerly called
+the integer-to-string conversion and concatenated its result with the unit.
+The dashboard uses a nonempty percent suffix, so these two operations
+allocated four managed strings per tick across the two replays. The gauge now
+writes digit indices into 11 reusable bytes and draws shared digit strings,
+the sign and the configured unit in order. It splits multiline units when
+SetUnit is called so wrapped-back line origins and maximum line width match
+drawing the original concatenated string.
+
+The 240-tick automatic-collection run used the same -O2 Korvo configuration,
+38,400-byte adaptive workspace, preserving swaps and physical VSYNC counter as
+the preceding run. All 56 main-component C files used -O2.
+
+| Automatic collection | Original | Reusable digits |
+| --- | ---: | ---: |
+| Timed string allocations | 960 | 0 |
+| Collections | 0 | 0 |
+| Physical refreshes / missed refreshes | 579 / 339 | 473 / 233 |
+| Ticks/s | 14.67 | 17.96 |
+| 95th percentile tick interval (ms) | 113.91 | 57.37 |
+| Mean time before submission, first / last 32 ticks (ms) | 23.25 / 102.70 | 23.40 / 24.33 |
+
+The new run also recorded zero timed array allocations. Seven ticks took one
+refresh each and the other 233 took two. The mean interval including
+preservation was 55.68 ms. The final timed framebuffer hash was 185133522.
+[Allocation counters, per-update cadence and replay hashes](results/esp32_s31_korvo_1_2026-12-11_continuous_dashboard_gauge_digits.log).

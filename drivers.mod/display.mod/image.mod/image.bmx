@@ -480,15 +480,26 @@ Type TEmbeddedImage Final
 				x, y, x0, y0, x1 - x0, y1 - y0, tint, opacity, drawFlags)
 			Return
 		End If
-		If targetPixels And target.Format() = DisplayPixelFormatRGB565 And Not HasMask() And ..
+		If target.Format() = DisplayPixelFormatRGB565 And Not HasMask() And ..
 				colorKey = EmbeddedImageColorKeyDisabled And ..
 				(imageFormat = DisplayPixelFormatRGB565 Or imageFormat = DisplayPixelFormatRGB888) Then
-			Local sourceBytesPerPixel:Int = DisplayPixelFormatBits(imageFormat) / 8
-			_DisplayBlitRGB565(targetPixels, target.Stride(), target.Width(), target.Height(), ..
-				data + pixelOffset + sourceY * pixelStride + sourceX * sourceBytesPerPixel, pixelStride, ..
-				width, height, imageFormat, x, y, width, height, x0, y0, x1 - x0, y1 - y0, ..
-				tint, opacity, drawFlags)
-			Return
+			' A strip exposes its backing raster at a logical offset. Clip in logical
+			' coordinates before translating both the destination and clip together.
+			Local wx:Int, wy:Int
+			Local raster:TDisplayBuffer = target.RasterWindow(wx, wy)
+			If raster And raster.Format() = DisplayPixelFormatRGB565 And raster.Pixels() Then
+				Local left:Int = Max(x0, wx), top:Int = Max(y0, wy)
+				Local right:Int = Min(Long(x1), Long(wx) + raster.Width())
+				Local bottom:Int = Min(Long(y1), Long(wy) + raster.Height())
+				If left < right And top < bottom Then
+					Local sourceBytesPerPixel:Int = DisplayPixelFormatBits(imageFormat) / 8
+					_DisplayBlitRGB565(raster.Pixels(), raster.Stride(), raster.Width(), raster.Height(), ..
+						data + pixelOffset + sourceY * pixelStride + sourceX * sourceBytesPerPixel, pixelStride, ..
+						width, height, imageFormat, x-wx, y-wy, width, height, left-wx, top-wy, right-left, bottom-top, ..
+						tint, opacity, drawFlags)
+				End If
+				Return
+			End If
 		End If
 		If targetPixels And target.Format() = DisplayPixelFormatMono1 And Not HasMask() And ..
 				colorKey = EmbeddedImageColorKeyDisabled And ..

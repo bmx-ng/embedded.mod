@@ -474,8 +474,17 @@ Function Exercise(format:Int, rotation:Int, buffers:Int)
 	If renderer.PresentRegion(list, 5, 3, 4, 9) <= 0 Then RuntimeError "Full row reconstruction failed"
 	Compare(display.output, full)
 	display.fullRows = False
+	CheckPartialUI(display, full, TPartialUIContext.CreatePartial(display, rows, Null, buffers))
+	If buffers = 1 Then
+		CheckPartialUI(display, full, TPartialUIContext.CreatePartial(display, rows, Null, 1, True))
+	ElseIf TPartialUIContext.CreatePartial(display, rows, Null, buffers, True) Then
+		RuntimeError "Adaptive UI accepted two buffers"
+	End If
+End Function
+
+Function CheckPartialUI(display:TAssembledDisplay, full:TDisplayBuffer, partial:TUIContext)
+	If Not partial Then RuntimeError "Partial UI creation failed"
 	display.writes = 0
-	Local partial:TUIContext = TPartialUIContext.CreatePartial(display, rows, Null, buffers)
 	Local reference:TUIContext = TUIContext.CreateWithBuffer(full, display)
 	reference.SetOverlayCulling(False)
 	reference.SetOverlayDamageSuppression(False)
@@ -692,6 +701,135 @@ Function CheckRotatedSliderDamage(angle10:Int)
 	Next
 End Function
 
+Function CheckAdaptiveWorkspace(format:Int, rotation:Int)
+	Local d:TAssembledDisplay = New TAssembledDisplay
+	d.output = TDisplayBuffer.Create(39,27,format)
+	d.SetOrientation(rotation)
+	If format = DisplayPixelFormatMono1 Then d.alignment = 8
+	Local bytes:Int = DisplayMinimumStride(39,format) * Max(3,d.alignment)
+	Local memory:Byte[] = New Byte[bytes+4]
+	If TDisplayBuffer.CreateExternalScratch(1431655766,1,DisplayPixelFormatRGB888,Varptr memory[2],bytes) Then RuntimeError "Overflowing RGB888 pitch"
+	memory[1] = 99
+	memory[bytes+2] = 77
+	Local renderer:TPartial2DRenderer = TPartial2DRenderer.CreateWithWorkspace(d,Varptr memory[2],bytes)
+	If Not renderer Or renderer.BufferBytes() <> bytes Then RuntimeError "Adaptive capacity"
+	If TPartial2DRenderer.CreateWithWorkspace(d,Varptr memory[2],DisplayMinimumStride(39,format)*d.alignment-1) Then RuntimeError "Undersized workspace"
+	Local list:TEmbeddedDrawList = TEmbeddedDrawList.Create(2)
+	Local w:Int = d.LogicalWidth(), h:Int = d.LogicalHeight()
+	list.AddRect(0,0,w,h,$ff0000)
+	list.AddRect(7,3,13,17,$007f40)
+	Local full:TDisplayBuffer = TDisplayBuffer.Create(39,27,format)
+	Local context:TEmbedded2DContext = TEmbedded2DContext.Create(full,d)
+	list.DrawScene(context,0,0,w,h)
+	For Local wide:Int = 0 To 1
+		d.fullRows = wide
+		d.output.Clear()
+		For Local x:Int = 0 Until w Step 7
+			If renderer.PresentRegion(list,x,0,Min(7,w-x),h) <= 0 Then RuntimeError "Adaptive narrow replay"
+		Next
+		Compare(d.output,full)
+		If renderer.PresentRegion(list,0,0,w,h) <= 0 Then RuntimeError "Adaptive full replay"
+		Compare(d.output,full)
+	Next
+	' Replay an empty scene so stale bytes cannot be hidden by opaque widgets.
+	list.Clear()
+	For Local background:UInt = EachIn [UInt($ffffff), UInt(0)]
+		full.Clear(background)
+		If renderer.PresentRegionOnColor(list,0,0,w,h,background) <= 0 Then RuntimeError "Adaptive clear"
+		Compare(d.output,full)
+	Next
+	If memory[1] <> 99 Or memory[bytes+2] <> 77 Then RuntimeError "Adaptive workspace overrun"
+End Function
+
+Function CheckUIWorkspace()
+	Local d:TAssembledDisplay = New TAssembledDisplay
+	d.output = TDisplayBuffer.Create(39,27,DisplayPixelFormatRGB565)
+	Local memory:Byte[] = New Byte[39*2*3]
+	Local ui:TUIContext = TPartialUIContext.CreateWithWorkspace(d,Varptr memory[0],memory.Length)
+	If Not ui Or ui.Present() <= 0 Then RuntimeError "External adaptive UI setup"
+	d.writes = 0
+	ui.InvalidateRect(7,3,5,20)
+	If ui.Present() <= 0 Or d.writes <> 1 Then RuntimeError "Narrow UI damage did not use a taller tile"
+	If TPartialUIContext.CreateWithWorkspace(d,Varptr memory[0],77) Then RuntimeError "UI accepted undersized workspace"
+End Function
+
+Function CheckGaugeValueText()
+	Local actual:TDisplayBuffer = TDisplayBuffer.Create(160,100,DisplayPixelFormatRGB565)
+	Local reference:TDisplayBuffer = TDisplayBuffer.Create(160,100,DisplayPixelFormatRGB565)
+	Local ui:TUIContext = TUIContext.CreateWithBuffer(actual)
+	Local expected:TEmbedded2DContext = TEmbedded2DContext.Create(reference)
+	Local gauge:TUIArcGauge = ui.Root().ArcGauge(-2147483647-1,2147483647,0)
+	gauge.SetSize(140,90)
+	Local style:TUIStyle = gauge.Style()
+	style.font = Spleen5x8Font()
+	style.fontScale = 2
+	ui.Layout()
+	Local radius:Int, cx:Int, cy:Int
+	gauge._ArcBounds(style,radius,cx,cy)
+	For Local unit:String = EachIn ["%","~r~nlong second line~n3",""," kg"]
+		gauge.SetUnit(unit)
+		For Local value:Int = EachIn [-2147483647-1,-108,0,7,2147483647]
+			gauge.SetValue(value)
+			actual.Clear()
+			reference.Clear()
+			gauge.SetShowValue(True)
+			gauge.Draw(ui.Graphics())
+			gauge.SetShowValue(False)
+			gauge.Draw(expected)
+			Local text:String = String(value) + unit
+			expected.SetFont(style.font)
+			expected.SetColorValue(style.foreground)
+			expected.DrawText(text,cx-style.font.TextWidth(text,2)/2,cy-style.font.LineHeight(),2)
+			Compare(actual,reference)
+		Next
+	Next
+End Function
+
+Function CheckGaugeTickCache()
+	Local a:TDisplayBuffer = TDisplayBuffer.Create(100,100,DisplayPixelFormatRGB565)
+	Local b:TDisplayBuffer = TDisplayBuffer.Create(100,100,DisplayPixelFormatRGB565)
+	Local plain:TUIContext = TUIContext.CreateWithBuffer(a)
+	Local cached:TUIContext = TUIContext.CreateWithBuffer(b)
+	Local g:TUIArcGauge = plain.Root().ArcGauge(0,100,31)
+	Local h:TUIArcGauge = cached.Root().ArcGauge(0,100,31)
+	For Local budget:Int = EachIn [176,32,0]
+		h.SetTickCacheBudget(budget)
+		For Local pass:Int = 0 To 4
+			For Local gauge:TUIArcGauge = EachIn [g,h]
+				gauge.SetSize(70-pass*2,80-pass)
+				gauge.SetTickCount(10-pass)
+				gauge.SetArcWidth(3+pass)
+			Next
+			plain.InvalidateAll()
+			cached.InvalidateAll()
+			plain.Render()
+			cached.Render()
+			Compare(a,b)
+			g.SetValue(41+pass)
+			h.SetValue(41+pass)
+			plain.Render()
+			cached.Render()
+			Compare(a,b)
+		Next
+	Next
+End Function
+
+Function CheckGroupFade()
+	Local group:TUIRotatedGroup = TUIRotatedGroup.Create(2,2)
+	group.SetOpacity(0)
+	Local start:UInt = $ffffff80
+	group.FadeTo(255,1000,start)
+	group.FadeTo(0,1000,start + 500:UInt)
+	If group.Opacity() <> 128 Then RuntimeError "Fade turnaround"
+	If Not group.AdvanceFade(start + 750:UInt) Or group.Opacity() <> 64 Then RuntimeError "Fade reversal speed"
+	If group.AdvanceFade(start + 1010:UInt) Or group.Opacity() <> 0 Then RuntimeError "Late fade endpoint"
+	group.FadeTo(300,0,start)
+	If group.Opacity() <> 255 Then RuntimeError "Immediate fade"
+	group.FadeTo(0,1000,start)
+	group.SetOpacity(220)
+	If group.AdvanceFade(start + 500:UInt) Or group.Opacity() <> 220 Then RuntimeError "Manual fade cancellation"
+End Function
+
 Function CheckWidgetRotation()
 	Local display:TAssembledDisplay = New TAssembledDisplay
 	display.output = TDisplayBuffer.Create(39, 27, DisplayPixelFormatRGB565)
@@ -699,7 +837,8 @@ Function CheckWidgetRotation()
 	Local direct:TUIContext = TUIContext.CreateWithBuffer(full)
 	Local strip:TUIContext = TPartialUIContext.CreatePartial(display, 3)
 	Local a:TUIRotatedGroup = TUIRotatedGroup.Create(11, 7)
-	Local b:TUIRotatedGroup = TUIRotatedGroup.Create(11, 7)
+	Local b:TUIRotatedGroup = TUIRotatedGroup.CreateBounded(11, 7, 154)
+	If Not b Then RuntimeError "Exact group budget rejected"
 	a.SetSize(21, 17)
 	b.SetSize(21, 17)
 	direct.Root().Add(a)
@@ -722,6 +861,27 @@ Function CheckWidgetRotation()
 		If angle = 0 And full.Pixel(cx-5, cy-3) <> $ff0000 Then RuntimeError "Missing unrotated child"
 		If angle = 900 And full.Pixel(cx+3, cy-5) <> $ff0000 Then RuntimeError "Incorrect clockwise pivot"
 	Next
+	If TUIRotatedGroup.CreateBounded(11,7,153) Or a.RasterBytes() <> 154 Then RuntimeError "Group budget"
+	a.SetRotation(0)
+	b.SetRotation(0)
+	Local px:Int = a.X() + (a.Width()-11)/2
+	Local py:Int = a.Y() + (a.Height()-7)/2
+	Local background:UInt
+	Local expected:TDisplayBuffer = TDisplayBuffer.Create(1,1,DisplayPixelFormatRGB565)
+	For Local alpha:Int = EachIn [0, 64, 128, 192, 255]
+		a.SetOpacity(alpha)
+		b.SetOpacity(alpha)
+		direct.Render()
+		strip.Present()
+		Compare(display.output, full)
+		If alpha = 0 Then background = full.Pixel(px,py)
+		Local red:Int = (255*alpha + Int(background Shr 16)*(255-alpha) + 127)/255
+		Local green:Int = (Int((background Shr 8) & 255)*(255-alpha) + 127)/255
+		Local blue:Int = (Int(background & 255)*(255-alpha) + 127)/255
+		expected.SetPixel(0,0,UInt((red Shl 16) | (green Shl 8) | blue))
+		If full.Pixel(px,py) <> expected.Pixel(0,0) Then RuntimeError "Group blend against backdrop"
+	Next
+
 	a.SetPivot(1, 2)
 	b.SetPivot(1, 2)
 	ca.SetVisible(False)
@@ -767,11 +927,18 @@ CheckRotatedFocus()
 For Local angle10:Int = EachIn [0, 370, 900, -1230]
 	CheckRotatedSliderDamage(angle10)
 Next
+CheckUIWorkspace()
+CheckGaugeValueText()
+CheckGaugeTickCache()
+CheckGroupFade()
 CheckWidgetRotation()
 CheckOverlayPainting()
 CheckRotationPositions()
 CheckPackedWireLayout()
 For Local orientation:Int = 0 To 270 Step 90
+	CheckAdaptiveWorkspace(DisplayPixelFormatMono1,orientation)
+	CheckAdaptiveWorkspace(DisplayPixelFormatRGB565,orientation)
+	CheckAdaptiveWorkspace(DisplayPixelFormatRGB565BE,orientation)
 	For Local buffers:Int = 1 To 2
 		Exercise(DisplayPixelFormatMono1, orientation, buffers)
 		Exercise(DisplayPixelFormatRGB565, orientation, buffers)

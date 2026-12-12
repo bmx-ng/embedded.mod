@@ -5587,10 +5587,15 @@ End Rem
 Type TUIArcGauge Extends TUIRangeWidget Final
 	Private
 	Field labelText:String
+	Global decimalGlyphs:String[] = ["0","1","2","3","4","5","6","7","8","9","-"]
 	Field unitText:String
+	Field unitFirstLine:String, unitRemainingLines:String
+	Field digits:Byte[11]
 	Field showValue:Int = True
 	Field arcWidth:Int = 6
 	Field tickCount:Int = 10
+	Field tickOffsets:Int[]
+	Field cachedTickCount:Int, cachedInnerRadius:Int
 	Field faceImage:TEmbeddedImage
 	Field boundsFont:TBitmapFont
 	Field valueTop:Int, valueBottom:Int
@@ -5615,6 +5620,14 @@ Type TUIArcGauge Extends TUIRangeWidget Final
 		If Not text Then text = ""
 		If unitText = text Then Return
 		unitText = text
+		Local newline:Int = text.Find("~n")
+		If newline < 0 Then
+			unitFirstLine = text
+			unitRemainingLines = ""
+		Else
+			unitFirstLine = text[..newline]
+			unitRemainingLines = text[newline+1..]
+		End If
 		boundsFont = Null
 		_Invalidate()
 	End Method
@@ -5644,6 +5657,23 @@ Type TUIArcGauge Extends TUIRangeWidget Final
 	Method SetTickCount(value:Int)
 		tickCount = Max(value, 0)
 		_Invalidate()
+	End Method
+
+	Rem
+	bbdoc: Budgets reusable geometry for the gauge ticks, in bytes.
+	about: Each tick needs four Int offsets (16 bytes). A ten-division gauge
+	draws eleven ticks. Zero or insufficient capacity draws ticks directly.
+	Configure outside the render loop. Changing the gauge value reuses the offsets.
+	End Rem
+	Method SetTickCacheBudget(bytes:Int)
+		Local ticks:Int = Max(0, bytes / 16)
+		If tickOffsets.Length / 4 = ticks Then Return
+		If ticks Then
+			tickOffsets = New Int[ticks * 4]
+		Else
+			tickOffsets = Null
+		End If
+		cachedTickCount = 0
 	End Method
 
 	Rem
@@ -5710,6 +5740,39 @@ Type TUIArcGauge Extends TUIRangeWidget Final
 		_InvalidateArea(X(), y0, X() + Width(), y1)
 	End Method
 
+	Private
+	Method DrawValue(graphics:TEmbedded2DContext, style:TUIStyle, centerX:Int, centerY:Int)
+		Local value:Int = Value()
+		Local negative:Int = value < 0
+		Local count:Int
+		Repeat
+			' Only negate the remainder so the minimum signed Int is representable.
+			digits[count] = Byte(Abs(value Mod 10))
+			count :+ 1
+			value :/ 10
+		Until value = 0
+		If negative Then
+			digits[count] = 10
+			count :+ 1
+		End If
+		Local scale:Int = style.fontScale
+		Local width:Int = style.font.TextWidth(unitFirstLine, scale)
+		For Local i:Int = 0 Until count
+			width :+ style.font.TextWidth(decimalGlyphs[digits[i]], scale)
+		Next
+		If unitRemainingLines.Length Then width = Max(width, style.font.TextWidth(unitRemainingLines, scale))
+		Local left:Int = centerX - width / 2
+		Local lineHeight:Int = style.font.LineHeight() * scale
+		Local top:Int = centerY - lineHeight / 2
+		Local pen:Int = left
+		For Local i:Int = count - 1 To 0 Step -1
+			pen = graphics.DrawText(decimalGlyphs[digits[i]], pen, top, scale)
+		Next
+		If unitFirstLine.Length Then graphics.DrawText(unitFirstLine, pen, top, scale)
+		If unitRemainingLines.Length Then graphics.DrawText(unitRemainingLines, left, top + lineHeight, scale)
+	End Method
+
+	Public
 	Method Draw(graphics:TEmbedded2DContext) Override
 		Local style:TUIStyle = DefaultStyle()
 		If uiStyle Then style = uiStyle
@@ -5727,26 +5790,42 @@ Type TUIArcGauge Extends TUIRangeWidget Final
 		End If
 		If tickCount > 0 Then
 			graphics.SetColorValue(style.border)
+			Local innerRadius:Int = radius + arcWidth
+			Local cached:Int = tickCount < tickOffsets.Length / 4
+			Local ready:Int = cached And cachedTickCount = tickCount And cachedInnerRadius = innerRadius
 			For Local tick:Int = 0 To tickCount
-				Local angle:Double = Double(UIGaugeStartDegrees) + ..
-					Double(UIGaugeSweepDegrees * tick) / Double(tickCount)
-				Local outerRadius:Int = radius + arcWidth + 2
-				Local innerRadius:Int = radius + arcWidth
-				graphics.DrawLine(centerX + _UIRounded(_UICos(angle) * innerRadius), ..
-					centerY + _UIRounded(_UISin(angle) * innerRadius), ..
-					centerX + _UIRounded(_UICos(angle) * outerRadius), ..
-					centerY + _UIRounded(_UISin(angle) * outerRadius))
+				Local x0:Int, y0:Int, x1:Int, y1:Int
+				Local offset:Int = tick * 4
+				If ready Then
+					x0 = tickOffsets[offset]
+					y0 = tickOffsets[offset+1]
+					x1 = tickOffsets[offset+2]
+					y1 = tickOffsets[offset+3]
+				Else
+					Local angle:Double = Double(UIGaugeStartDegrees) + Double(UIGaugeSweepDegrees) * tick / tickCount
+					Local cosine:Double = _UICos(angle), sine:Double = _UISin(angle)
+					x0 = _UIRounded(cosine * innerRadius)
+					y0 = _UIRounded(sine * innerRadius)
+					x1 = _UIRounded(cosine * (innerRadius+2))
+					y1 = _UIRounded(sine * (innerRadius+2))
+					If cached Then
+						tickOffsets[offset] = x0
+						tickOffsets[offset+1] = y0
+						tickOffsets[offset+2] = x1
+						tickOffsets[offset+3] = y1
+					End If
+				End If
+				graphics.DrawLine(centerX+x0, centerY+y0, centerX+x1, centerY+y1)
 			Next
+			If cached Then
+				cachedTickCount = tickCount
+				cachedInnerRadius = innerRadius
+			End If
 		End If
 		If style.font Then
 			graphics.SetFont(style.font)
 			graphics.SetColorValue(style.foreground)
-			If showValue Then
-				Local valueText:String = String(Value()) + unitText
-				Local valueWidth:Int = style.font.TextWidth(valueText, style.fontScale)
-				graphics.DrawText(valueText, centerX - valueWidth / 2, ..
-					centerY - style.font.LineHeight() * style.fontScale / 2, style.fontScale)
-			End If
+			If showValue Then DrawValue(graphics, style, centerX, centerY)
 			If labelText.Length Then
 				Local labelWidth:Int = style.font.TextWidth(labelText, style.fontScale)
 				graphics.DrawText(labelText, centerX - labelWidth / 2, ..

@@ -46,6 +46,8 @@ Type TUIRotatedGroup Extends TUIWidget Final
 	Field content:TRotationContent
 	Field image:TEmbeddedImage
 	Field cosine:Int = 65536, sine:Int
+	Field groupOpacity:Int = 255
+	Field fadeFrom:Int, fadeTarget:Int, fadeDuration:Int, fadeStart:UInt
 	Field angle10:Int
 	Field pivotX:Int, pivotY:Int
 
@@ -56,7 +58,16 @@ Type TUIRotatedGroup Extends TUIWidget Final
 	a larger slot to accommodate rotated corners. Source dimensions stay fixed.
 	End Rem
 	Function Create:TUIRotatedGroup(width:Int, height:Int, theme:TUITheme = Null)
-		If width <= 0 Or height <= 0 Or Long(width) * height > $3fffffff Then Return Null
+		Return CreateBounded(width, height, $7fffffff, theme)
+	End Function
+
+	Rem
+	bbdoc: Creates a cached widget group only if its RGB565 raster fits the supplied byte budget.
+	about: The budget covers pixel storage. Widget objects and the two display scanout
+	buffers, when present, are separate. No additional pixel buffer is needed to blend.
+	End Rem
+	Function CreateBounded:TUIRotatedGroup(width:Int, height:Int, maxRasterBytes:Int, theme:TUITheme = Null)
+		If width <= 0 Or height <= 0 Or Long(width) * height * 2 > maxRasterBytes Then Return Null
 		Local buffer:TDisplayBuffer = TDisplayBuffer.Create(width, height, DisplayPixelFormatRGB565)
 		If Not buffer Then Return Null
 		Local group:TUIRotatedGroup = New TUIRotatedGroup
@@ -75,6 +86,74 @@ Type TUIRotatedGroup Extends TUIWidget Final
 	End Rem
 	Method Root:TUIColumn()
 		Return content.Root()
+	End Method
+
+	Rem
+	bbdoc: Returns the fixed byte size of the allocated group raster.
+	End Rem
+	Method RasterBytes:Int()
+		Return image.Width() * image.Height() * 2
+	End Method
+
+	Rem
+	bbdoc: Composites the entire cached RGB565 group at the given opacity (0..255).
+	about: Includes the group background and all descendants. Opacity affects
+	painting only; use SetVisible(False) when the group should also leave input navigation.
+	End Rem
+	Method SetOpacity(value:Int)
+		fadeDuration = 0
+		_ApplyOpacity(Max(0, Min(255, value)))
+	End Method
+
+	Private
+	Method _ApplyOpacity(value:Int)
+		If value = groupOpacity Then Return
+		groupOpacity = value
+		Invalidate()
+	End Method
+
+	Public
+	Rem
+	bbdoc: Starts or retargets a linear fade at the supplied millisecond timestamp.
+	about: fullRangeMs is the travel time from 0 to 255. Reversing partway keeps
+	the same speed. Nonpositive times apply immediately. Use one monotonic
+	unsigned millisecond clock for both FadeTo and AdvanceFade.
+	End Rem
+	Method FadeTo(value:Int, fullRangeMs:Int, now:UInt)
+		AdvanceFade(now)
+		value = Max(0, Min(255, value))
+		If fullRangeMs <= 0 Or value = groupOpacity Then
+			SetOpacity(value)
+			Return
+		End If
+		fadeFrom = groupOpacity
+		fadeTarget = value
+		fadeStart = now
+		fadeDuration = Max(1, Int((Long(fullRangeMs) * Abs(value - fadeFrom) + 127) / 255))
+	End Method
+
+	Rem
+	bbdoc: Samples the fade before rendering and returns True while motion remains.
+	about: Call once per update, outside of strip replay. SetOpacity cancels the fade.
+	End Rem
+	Method AdvanceFade:Int(now:UInt)
+		If fadeDuration = 0 Then Return False
+		Local elapsed:UInt = now - fadeStart
+		If elapsed >= UInt(fadeDuration) Then
+			SetOpacity(fadeTarget)
+			Return False
+		End If
+		Local travel:Int = Int((Long(elapsed) * Abs(fadeTarget - fadeFrom) + fadeDuration / 2) / fadeDuration)
+		If fadeTarget < fadeFrom Then travel = -travel
+		_ApplyOpacity(fadeFrom + travel)
+		Return True
+	End Method
+
+	Rem
+	bbdoc: Returns the group opacity, initially 255.
+	End Rem
+	Method Opacity:Int()
+		Return groupOpacity
 	End Method
 
 	Rem
@@ -135,7 +214,7 @@ Type TUIRotatedGroup Extends TUIWidget Final
 	End Method
 
 	Method Draw(graphics:TEmbedded2DContext) Override
-		If Not content Then Return
+		If Not content Or groupOpacity = 0 Then Return
 		If content.layoutPending Or content.invalidCount Then
 			content.painting = True
 			content.Render()
@@ -152,7 +231,7 @@ Type TUIRotatedGroup Extends TUIWidget Final
 		graphics.SetViewport(left, top, right - left, bottom - top)
 		graphics.SetColorValue($ffffff)
 		graphics.DrawImageRotated(image, X() + (Width() - image.Width()) / 2 + pivotX, ..
-			Y() + (Height() - image.Height()) / 2 + pivotY, pivotX, pivotY, angle10)
+			Y() + (Height() - image.Height()) / 2 + pivotY, pivotX, pivotY, angle10, 0, groupOpacity)
 		graphics.SetColorValue(tint)
 		graphics.SetViewport(vx, vy, vw, vh)
 	End Method

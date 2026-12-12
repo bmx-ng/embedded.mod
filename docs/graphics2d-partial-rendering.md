@@ -310,3 +310,20 @@ The graphics benchmark results include physical ST77916 readbacks and
 single/dual strip timings on the Pico 2 W and Baguette S3. RP2040 still
 requires a physical panel run. See the [benchmark records](../benchmarks/graphics2d/README.md)
 for the tested settings and scope of each check.
+
+### Reusing a fixed byte budget for narrow damage
+
+`TPartial2DRenderer.CreateWithWorkspace(display, pixels, bytes)` accepts
+caller-owned writable memory and performs synchronous local transfers. Keep
+the allocation valid for the renderer's lifetime. Supply enough bytes for a
+full physical row, or one complete row-alignment unit when the display requires
+one. The renderer first expands damage for the device's full-row or page
+requirements. It then packs rows at the resulting physical width and uses
+the available bytes to cover as many aligned rows as fit. A wider subsequent
+update reuses the same allocation. The scene receives ordinary logical
+coordinates and may be replayed several times.
+
+On an 800×480 RGB565 panel a 38,400-byte workspace holds 24 full-width rows.
+A narrower gauge update fits in fewer, taller tiles, reducing repeated widget
+and geometry work without increasing the SRAM budget. Use CreateWithBuffer
+when the application needs a fixed pitch and strip height.
