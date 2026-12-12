@@ -3,9 +3,9 @@
 SuperStrict
 
 Rem
-bbdoc: SSD1680 monochrome e-paper over portable SPI.
+bbdoc: SSD1680 monochrome and three-colour e-paper over portable SPI.
 about: By default each presentation refreshes the panel and enters deep sleep.
-The WeAct preset uses a 122x250 raster with landscape drawing coordinates.
+The WeAct presets use a 122x250 raster with landscape drawing coordinates.
 End Rem
 Module Embedded.Drivers.Displays.SSD1680
 ?embedded
@@ -32,6 +32,27 @@ Type TSSD1680Config Extends TSSD168xConfig
 			TDisplayInitCommand.Create($11, [Byte($03)]), ..
 			TDisplayInitCommand.Create($3c, [Byte($05)]), ..
 			TDisplayInitCommand.Create($21, [Byte(0), Byte(0)])]
+		Return config
+	End Function
+
+	Rem
+	bbdoc: WeAct Studio 2.13-inch E0213A179 black, white and red module.
+	End Rem
+	Function WeAct213BWR:TSSD1680Config()
+		Local config:TSSD1680Config = New TSSD1680Config
+		config.width = 122
+		config.height = 250
+		config.orientation = DisplayOrientation270
+		config.recommendedBusHz = 2000000
+		config.redPlane = True
+		' The E0213A179 has 250 gates. WeAct's sample uses 212.
+		' Select the shifted source outputs with $21 and start RAM at byte zero.
+		config.initialization = [..
+			TDisplayInitCommand.Create($01, [Byte($f9), Byte(0), Byte(0)]), ..
+			TDisplayInitCommand.Create($11, [Byte($03)]), ..
+			TDisplayInitCommand.Create($3c, [Byte($05)]), ..
+			TDisplayInitCommand.Create($21, [Byte(0), Byte($80)]), ..
+			TDisplayInitCommand.Create($18, [Byte($80)])]
 		Return config
 	End Function
 End Type

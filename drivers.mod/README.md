@@ -70,7 +70,7 @@ see [AiP31068L character LCDs](#aip31068l-character-lcds).
 | [`Embedded.Drivers.Displays.GC9D01`](#gc9d01-spi-round-displays) | SPI | RGB565 | Waveshare 0.71-inch round 160x160 panel preset |
 | [`Embedded.Drivers.Displays.JD9853`](#jd9853-spi-colour-displays) | SPI | RGB565 | 240x296 panel preset |
 | [`Embedded.Drivers.Displays.JD79660`](#jd79660-spi-four-colour-e-paper) | SPI | RGB565 | Waveshare 1.54-inch e-Paper (G) V1 preset |
-| [`Embedded.Drivers.Displays.SSD1680`](#ssd1680-spi-monochrome-e-paper) | SPI | Mono1 | WeAct Studio 2.13-inch 250x122 black and white preset |
+| [`Embedded.Drivers.Displays.SSD1680`](#ssd1680-spi-e-paper) | SPI | Mono1 or RGB565 | WeAct Studio 2.13-inch 250x122 monochrome and three-colour presets |
 | [`Embedded.Drivers.Displays.SSD1681`](#ssd1681-spi-three-colour-e-paper) | SPI | RGB565 | Waveshare 1.54-inch e-Paper (B) V2 preset |
 | [`Embedded.Drivers.Displays.SSD1683`](#ssd1683-spi-monochrome-e-paper) | SPI | Mono1 | WeAct Studio 4.2-inch 400x300 black and white preset |
 | [`Embedded.Drivers.Displays.NV3030B`](#nv3030b-spi-colour-displays) | SPI | RGB565 | Waveshare 1.5-inch rounded 240x280 IPS preset |
@@ -722,7 +722,9 @@ at 2 MHz SPI. All four labelled swatches matched their ink colours.
 The diagnostic completed its refresh and entered deep sleep after
 20.6 seconds.
 
-### SSD1680 SPI monochrome e-paper
+### SSD1680 SPI e-paper
+
+#### WeAct 2.13-inch black and white
 
 `TSSD1680Config.WeAct213BW()` describes the WeAct Studio 2.13-inch
 black and white module. The [panel specification](https://github.com/WeActStudio/WeActStudio.EpaperModule/blob/master/Doc/2.13%20Inch%20Black%26Write/%E8%8B%B1%E7%91%9E%E8%BE%BEYRD0213BBS800F41HP-M7.pdf)
@@ -764,6 +766,29 @@ ESP32-P4-NANO at 2 MHz, the edge test showed the white frame on all
 four sides with a clean black bottom edge. All 4,000 framebuffer bytes
 matched the expected pattern. The full presentation took 1,905 ms
 including entry into deep sleep.
+
+#### WeAct 2.13-inch black, white and red
+
+`TSSD1680Config.WeAct213BWR()` targets the WeAct Studio 2.13-inch
+[E0213A179](https://github.com/WeActStudio/WeActStudio.EpaperModule/blob/master/Doc/2.13%20Inch%20Black%26Write%26Red/%E8%8B%B1%E7%91%9E%E8%BE%BEE0213A179%EF%BC%88BWR%EF%BC%89.pdf)
+with 122x250 native pixels and 250x122 landscape drawing coordinates.
+The [vendor example](https://github.com/WeActStudio/WeActStudio.EpaperModule/blob/master/Doc/2.13%20Inch%20Black%26Write%26Red/2D13_BWR_122X250_1680_UT%20From%20MCU.c)
+uses 13 bytes by 212 rows despite the filename. This preset uses 16 bytes
+by 250 rows per plane, RAM byte columns 0 through 15 and source outputs
+S8 through S167 selected by command `$21`. The six padding bits are white.
+
+Draw into an RGB565 buffer with Graphics2D. The driver maps each pixel
+to the nearest ink and writes black/white RAM (`$24`) and red RAM (`$26`).
+Each presentation performs one full refresh and enters deep sleep.
+The red plane occupies the bank used for monochrome reference images,
+so `Create()` rejects `partialUpdates = True` for this preset.
+
+The [three-colour diagnostic](../tests/hardware/display/ssd1680_bwr_p4_nano_bringup.bmx)
+uses the same [P4-NANO wiring](#ssd1683-spi-monochrome-e-paper) and
+2 MHz SPI bus as the monochrome module. Build with
+`bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano -heap-region psram -heap 512k tests/hardware/display/ssd1680_bwr_p4_nano_bringup.bmx`.
+Check the black outer border, red inner border, upright text, black,
+white and red swatches from left to right, and the clipped edge marks.
 
 ### SSD1681 SPI three-colour e-paper
 
