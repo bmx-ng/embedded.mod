@@ -25,7 +25,10 @@ End Extern
 ' Enable for touch checks, timing runs and a separate framebuffer verification pass.
 Const RunBenchmark:Int = False
 Const HomeCacheBytes:Int = 24*1024
+Const SelectorCacheBytes:Int = 3*1024
 Const NavigationSamples:Int = 240
+Const TileIconScale:Int = 2
+Const TileIconGap:Int = 14
 
 Global icons:TBitmapFont = TIconsFontAwesome6.Font()
 Global tabs:TUITabView
@@ -43,6 +46,45 @@ Function HomeRevision:Long()
 		(degrees.Value() Shl 21) | ((mode.SelectedIndex()+1) Shl 26)
 End Function
 
+Function HomeTabRevision:Long()
+	If tabs.SelectedIndex() <> 0 Then Return -1
+	Return 0
+End Function
+
+Function PatchHome:Int(entry:TUIRegionCache, previous:Long, current:Long)
+	' Only the Lights caption and settled bar can change in these low 14 bits.
+	' A different scene, temperature or volume requires a complete repaint.
+	If previous Shr 14 <> current Shr 14 Then Return False
+	If (previous & 127) <> (current & 127) Then
+		Local style:TUIStyle = lights.DefaultStyle()
+		Local caption:Int = style.font.LineHeight()*style.fontScale
+		Local icon:Int = icons.LineHeight()*TileIconScale
+		Local inner:Int = lights.Height()-style.paddingTop-style.paddingBottom
+		If inner < icon+TileIconGap+caption Then Return False
+		Local top:Int = lights.Y()+style.paddingTop+(inner-icon-TileIconGap-caption)/2+icon+TileIconGap
+		entry.PatchRect(lights.X(),top,lights.Width(),caption,lights)
+	End If
+	If (previous Shr 7) <> (current Shr 7) Then
+		' The bar has a solid fill. Include both rounded ends for a narrow fill.
+		Local bar:TUIStyle = level.DefaultStyle()
+		Local span:Int = level.Width()-bar.paddingLeft-bar.paddingRight
+		Local before:Int = ((previous Shr 7) & 127)*span/100
+		Local after:Int = level.Fraction(span)
+		Local left:Int = Min(before,after)-bar.cornerRadius
+		If left < bar.cornerRadius Then left = 0
+		If before <> after Then entry.PatchRect(level.X()+bar.paddingLeft+left,level.Y()+bar.paddingTop, ..
+			Max(before,after)-left,level.Height()-bar.paddingTop-bar.paddingBottom,level)
+	End If
+	Return True
+End Function
+
+Function CacheHomeTabs(ui:TUICachedContext)
+	If SelectorCacheBytes <= 0 Then Return
+	For Local i:Int = 0 Until 4
+		ui.CacheRegion(tabs.TabButtonAt(i),SelectorCacheBytes,HomeTabRevision)
+	Next
+End Function
+
 Function OpenRoom(button:TUIButton)
 	If button = lights Then tabs.SetSelectedIndex(1)
 	If button = heating Then tabs.SetSelectedIndex(2)
@@ -53,7 +95,7 @@ Function Tile:TUIButton(row:TUIRow, glyph:String, base:UInt, finish:UInt)
 	Local button:TUIButton = row.Button()
 	button.SetGrow()
 	button.SetSurfacePalette(TUISurfacePalette.Create(base,finish,GraphicsGradientVertical))
-	button.SetIconGlyph(icons,glyph,UIIconAbove,14,$ffffff,2)
+	button.SetIconGlyph(icons,glyph,UIIconAbove,TileIconGap,$ffffff,TileIconScale)
 	button.OnClick(OpenRoom)
 	Return button
 End Function
@@ -112,7 +154,8 @@ Function BuildHome(ui:TUIContext)
 	tabs = root.TabView()
 	tabs.SetGrow()
 	tabs.SetGap(12)
-	tabs.SetTabsAtBottom(True,84)
+	tabs.SetTabsAtBottom(True)
+	tabs.SetTabHeight(84)
 	Local home:TUITabPage = tabs.Page("Home",icons,TIconsFontAwesome6.ICON_HOUSE)
 	Local lighting:TUITabPage = tabs.Page("Lights",icons,TIconsFontAwesome6.ICON_LIGHTBULB)
 	Local climate:TUITabPage = tabs.Page("Heating",icons,TIconsFontAwesome6.ICON_TEMPERATURE_HALF)
@@ -239,6 +282,10 @@ If Not input Then RuntimeError "Touch binding"
 ui.Graphics().SetDirtyFullThreshold(90)
 BuildHome(ui)
 Local homeCache:TUIRegionCache = ui.CacheRegion(tabs.PageAt(0),HomeCacheBytes,HomeRevision)
+If homeCache And Not RunBenchmark Then
+	homeCache.SetPatchHandler(PatchHome)
+	CacheHomeTabs(ui)
+End If
 ui.SetDeferredPreservation(True,100000)
 If ui.Present() <= 0 Then RuntimeError "Initial presentation"
 If RunBenchmark Then
@@ -266,6 +313,15 @@ If RunBenchmark Then
 	VerifyPages(ui,NavigationSamples)
 	ProfileNavigation(TNavigationProfile(ui),homeCache,True,False,NavigationSamples,True)
 	ProfileNavigation(TNavigationProfile(ui),homeCache,True,True,NavigationSamples,True)
+	homeCache.SetPatchHandler(PatchHome)
+	ProfileNavigation(TNavigationProfile(ui),homeCache,True,True,NavigationSamples,True)
+	If SelectorCacheBytes > 0 Then
+		CacheHomeTabs(ui)
+		ui.InvalidateAll()
+		If ui.Present() <= 0 Then RuntimeError "Prime Home selectors"
+		Print "HOME,selector_budget="+4*SelectorCacheBytes
+		ProfileNavigation(TNavigationProfile(ui),homeCache,True,True,NavigationSamples,True)
+	End If
 	VerifyChangingPages(ui,homeCache,NavigationSamples)
 	VerifyChanges(ui)
 End If

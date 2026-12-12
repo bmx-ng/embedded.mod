@@ -2023,3 +2023,48 @@ repaint. It then repeats the sequence with both enabled and normal damage
 tracking. All 240 changed-workload frames matched their corresponding
 references (`HOME,changing_verified=240`). The unchanged replay also
 matched all 240 frames against the original four page hashes.
+
+#### Incremental Home snapshots
+
+With `RunBenchmark` enabled, the example now repeats the changing workload
+using [revision-based patches](../../ui.mod/cache.mod/README.md). Each run
+uses the same 84-pixel fixed tab height, two PSRAM scanout buffers, deferred
+preservation and ESP-IDF `-O2`. Home still changes immediately before the
+switch. Its revision encodes the target, animated value, volume, temperature
+and preset. The handler patches the Lights caption and the old and new
+ends of the solid progress fill. A change to another field declines the
+patch. Pressed controls bypass the snapshot.
+
+The first patch run keeps the existing 24 KiB Home budget. The next adds
+four 3 KiB entries for the tab buttons as they appear when Home is selected.
+Other pages bypass these entries, keeping them ready for a return from
+any tab. Set `SelectorCacheBytes` to zero to omit them. These are payload
+budgets, excluding fixed registration metadata and the scanout buffers.
+In the serial output, `patches`, `hits`, `misses`, `overflows` and `bytes`
+refer to the Home body alone. The last field reports final encoded size.
+
+| Configuration | Home render | Home wait | Home copy | Home total | All-page cadence | Missed / 240 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Unchanged, cached | 20.08 ms | 4.30 ms | 1.51 ms | 28.08 ms | 28.25 ms | 0 |
+| Changing, uncached | 34.76 ms | 17.98 ms | 1.65 ms | 56.64 ms | 35.32 ms | 60 |
+| Changing, rebuild snapshot | 43.89 ms | 8.76 ms | 1.52 ms | 56.34 ms | 35.32 ms | 60 |
+| Changing, patch snapshot | 27.57 ms | 25.36 ms | 1.66 ms | 56.66 ms | 35.32 ms | 60 |
+| Changing, patch plus selectors | 22.95 ms | 1.51 ms | 1.66 ms | 28.41 ms | 28.25 ms | 0 |
+
+The last run took 6,780,613 microseconds for 240 switches and 240 VSYNCs.
+All 60 returns used patches with no overflow. Home peaked at 23.001 ms of
+rendering. Its final snapshot used 21,044 bytes. The extra registrations
+added about 1.5 ms to each detail page render while keeping them within
+one refresh. Rendering alone must leave time for submission and copying.
+With 24 KiB, even a 27.57 ms render missed the 28.25 ms boundary.
+
+This is steady programmatic switching after warmup. The roughly 1.5 ms
+average wait on Home leaves little margin for input processing or other
+application work. Changes requiring a full rebuild can still cost another
+refresh. The hash pass runs separately from timing.
+The original four page hashes were unchanged. All 240 unchanged frames and
+all 240 changing frames passed their respective checks, including the
+comparison with forced full redraws at each brightness. The additional
+changed-state checks printed `HOME,changes=PASS`.
+
+[Korvo benchmark serial capture](results/korvo_home_incremental_2026-12-12.log)

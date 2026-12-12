@@ -26,7 +26,7 @@ End Function
 Function ProfileNavigation(ui:TNavigationProfile, cache:TUIRegionCache, deferred:Int, cached:Int, count:Int, changing:Int = False)
 	If Not ui.SetDeferredPreservation(deferred,100000) Then RuntimeError "Cannot defer preservation"
 	cache.SetEnabled(cached)
-	Local firstHits:Int, firstMisses:Int, firstOverflows:Int
+	Local firstHits:Int, firstMisses:Int, firstOverflows:Int, firstPatches:Int
 	Local sums:Int[28], last:UInt, started:ULong
 	Local totals:Int, missed:Int, worst:Int
 	For Local i:Int = -3 To count
@@ -58,13 +58,14 @@ Function ProfileNavigation(ui:TNavigationProfile, cache:TUIRegionCache, deferred
 			started = done
 			firstHits = cache.HitCount()
 			firstMisses = cache.MissCount()
+			firstPatches = cache.PatchCount()
 			firstOverflows = cache.OverflowCount()
 		End If
 		last = now
 	Next
 	Local elapsed:ULong = MonotonicMicroseconds()-started
 	Print "SYNC,deferred="+deferred+",cached="+cached+",bytes="+cache.BytesUsed()+",hits="+(cache.HitCount()-firstHits)+ ..
-		",changing="+changing+",misses="+(cache.MissCount()-firstMisses)+",overflows="+(cache.OverflowCount()-firstOverflows)+ ..
+		",patches="+(cache.PatchCount()-firstPatches)+",changing="+changing+",misses="+(cache.MissCount()-firstMisses)+",overflows="+(cache.OverflowCount()-firstOverflows)+ ..
 		",n="+count+",elapsed="+elapsed+",refreshes="+totals+",missed="+missed+",worst="+worst
 	For Local p:Int = 0 Until 4
 		Local k:Int = p*7, reps:Int = count/4
