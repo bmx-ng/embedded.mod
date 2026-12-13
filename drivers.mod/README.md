@@ -747,6 +747,12 @@ GPIO33 and BUSY to GPIO5. Leave GPIO23 unwired. Build with
 Check for upright text, two complete borders, black, white, yellow and
 red swatches from left to right and clipped marks on both sides.
 
+The WeAct Studio 2.9-inch GDEY029F51H passed this diagnostic on the
+ESP32-P4-NANO at 2 MHz SPI. At 90 degrees, the 384x168 landscape image
+was upright, all four swatches matched their labels, both borders were
+complete and the edge marks clipped correctly. The full presentation
+took 16,303 ms including entry into deep sleep.
+
 ### SSD1680 SPI e-paper
 
 #### WeAct 2.13-inch black and white
