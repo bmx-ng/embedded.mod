@@ -21,7 +21,7 @@ Type TJD79667Config Extends TJD7966xConfig
 		Local config:TJD79667Config = New TJD79667Config
 		config.width = 168
 		config.height = 384
-		config.orientation = DisplayOrientation270
+		config.orientation = DisplayOrientation90
 		config.recommendedBusHz = 2000000
 		' GDEY029F51H register settings, including 168 sources and 384 gates.
 		config.initialization = [..

@@ -729,8 +729,8 @@ The diagnostic completed its refresh and entered deep sleep after
 [Good Display GDEY029F51H](https://www.good-display.com/product/464.html).
 The native raster is 168x384. Bind the display with
 `SetRenderTarget(frame, display)` to draw in 384x168 landscape coordinates
-at the preset's default 270 degrees. For the opposite mounting select
-`DisplayOrientation90` before creating the display.
+at the preset's default 90 degrees. For the opposite mounting select
+`DisplayOrientation270` before creating the display.
 
 The preset uses the [GDEY029F51H register settings](https://raw.githubusercontent.com/ZinggJM/GxEPD2/master/src/epd4c/GxEPD2_290c_GDEY029F51H.cpp).
 The driver follows [the panel sequence on page 35](https://github.com/WeActStudio/WeActStudio.EpaperModule/blob/master/Doc/2.9%20Inch%204C/GDEY029F51H.pdf).
