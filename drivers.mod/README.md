@@ -750,6 +750,12 @@ GPIO5. GPIO23 remains unwired. Build with
 Check for upright text, two complete borders, black, white, yellow and
 red swatches in that order and clipped marks at both edges.
 
+The Waveshare 2.9-inch e-Paper Module (G) passed the standard refresh
+test on the ESP32-P4-NANO at 2 MHz SPI. At 90 degrees, the 296x128
+landscape image was upright, both borders were complete and all four
+swatches matched their labels. The full presentation took 16,601 ms
+including entry into deep sleep. Fast refresh remains untested.
+
 ### JD79667 SPI four-colour e-paper
 
 `TJD79667Config.WeAct29FourColour()` targets the WeAct Studio 2.9-inch
