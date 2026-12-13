@@ -70,6 +70,7 @@ see [AiP31068L character LCDs](#aip31068l-character-lcds).
 | [`Embedded.Drivers.Displays.GC9D01`](#gc9d01-spi-round-displays) | SPI | RGB565 | Waveshare 0.71-inch round 160x160 panel preset |
 | [`Embedded.Drivers.Displays.JD9853`](#jd9853-spi-colour-displays) | SPI | RGB565 | 240x296 panel preset |
 | [`Embedded.Drivers.Displays.JD79660`](#jd79660-spi-four-colour-e-paper) | SPI | RGB565 | Waveshare 1.54-inch e-Paper (G) V1 preset |
+| [`Embedded.Drivers.Displays.JD79667`](#jd79667-spi-four-colour-e-paper) | SPI | RGB565 | WeAct Studio 2.9-inch GDEY029F51H preset |
 | [`Embedded.Drivers.Displays.SSD1680`](#ssd1680-spi-e-paper) | SPI | Mono1 or RGB565 | WeAct Studio 2.13-inch 250x122 monochrome and three-colour presets |
 | [`Embedded.Drivers.Displays.SSD1681`](#ssd1681-spi-three-colour-e-paper) | SPI | RGB565 | Waveshare 1.54-inch e-Paper (B) V2 preset |
 | [`Embedded.Drivers.Displays.SSD1683`](#ssd1683-spi-monochrome-e-paper) | SPI | Mono1 | WeAct Studio 4.2-inch 400x300 black and white preset |
@@ -721,6 +722,36 @@ The V1 panel with the Rev2.1 adapter was tested on the ESP32-P4-NANO
 at 2 MHz SPI. All four labelled swatches matched their ink colours.
 The diagnostic completed its refresh and entered deep sleep after
 20.6 seconds.
+
+### JD79667 SPI four-colour e-paper
+
+`TJD79667Config.WeAct29FourColour()` targets the WeAct Studio 2.9-inch
+[Good Display GDEY029F51H](https://www.good-display.com/product/464.html).
+The native raster is 168x384. Bind the display with
+`SetRenderTarget(frame, display)` to draw in 384x168 landscape coordinates
+at the preset's default 90 degrees. For the opposite mounting select
+`DisplayOrientation270` before creating the display.
+
+The preset uses the [GDEY029F51H register settings](https://raw.githubusercontent.com/ZinggJM/GxEPD2/master/src/epd4c/GxEPD2_290c_GDEY029F51H.cpp).
+The driver follows [the panel sequence on page 35](https://github.com/WeActStudio/WeActStudio.EpaperModule/blob/master/Doc/2.9%20Inch%204C/GDEY029F51H.pdf).
+It waits for BUSY high after reset, packs RGB565 into 16,128 bytes of
+two-bit pixels, loads panel RAM, powers on and triggers one full refresh.
+BUSY is active low. The controller powers off and enters deep sleep after
+refreshing. Good Display quotes about 20 seconds at 25 °C.
+
+The [one-shot diagnostic](../tests/hardware/display/jd79667_p4_nano_bringup.bmx)
+uses 2 MHz SPI on the ESP32-P4-NANO. Connect VCC to 3V3, GND to GND,
+SCL to GPIO20, SDA to GPIO21, CS to GPIO22, D/C to GPIO32, RES to
+GPIO33 and BUSY to GPIO5. Leave GPIO23 unwired. Build with
+`bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano -heap-region psram -heap 512k tests/hardware/display/jd79667_p4_nano_bringup.bmx`.
+Check for upright text, two complete borders, black, white, yellow and
+red swatches from left to right and clipped marks on both sides.
+
+The WeAct Studio 2.9-inch GDEY029F51H passed this diagnostic on the
+ESP32-P4-NANO at 2 MHz SPI. At 90 degrees, the 384x168 landscape image
+was upright, all four swatches matched their labels, both borders were
+complete and the edge marks clipped correctly. The full presentation
+took 16,303 ms including entry into deep sleep.
 
 ### SSD1680 SPI e-paper
 
