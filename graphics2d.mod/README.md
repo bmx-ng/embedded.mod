@@ -480,7 +480,7 @@ it deterministically falls back to a full-screen update. A successful
 
 On drivers with partial presentation, dirty regions reduce transferred
 pixels. Repaint each old pixel that must disappear as well as the new content.
-The JD79660, JD79667, SSD1681 and three-colour SSD1680 e-paper drivers combine dirty regions into
+The JD79660, JD79661, JD79667, SSD1681 and three-colour SSD1680 e-paper drivers combine dirty regions into
 one full refresh that can block for tens of seconds. Batch drawing changes before
 presenting to those panels. Monochrome SSD1680 and SSD1683 panels behave the same by default. With
 `config.partialUpdates = True`, use `PresentDirty()` for a single partial

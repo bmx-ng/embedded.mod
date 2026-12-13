@@ -70,6 +70,7 @@ see [AiP31068L character LCDs](#aip31068l-character-lcds).
 | [`Embedded.Drivers.Displays.GC9D01`](#gc9d01-spi-round-displays) | SPI | RGB565 | Waveshare 0.71-inch round 160x160 panel preset |
 | [`Embedded.Drivers.Displays.JD9853`](#jd9853-spi-colour-displays) | SPI | RGB565 | 240x296 panel preset |
 | [`Embedded.Drivers.Displays.JD79660`](#jd79660-spi-four-colour-e-paper) | SPI | RGB565 | Waveshare 1.54-inch e-Paper (G) V1 preset |
+| [`Embedded.Drivers.Displays.JD79661`](#jd79661-spi-four-colour-e-paper) | SPI | RGB565 | Waveshare 2.9-inch e-Paper Module (G) preset |
 | [`Embedded.Drivers.Displays.JD79667`](#jd79667-spi-four-colour-e-paper) | SPI | RGB565 | WeAct Studio 2.9-inch GDEY029F51H preset |
 | [`Embedded.Drivers.Displays.SSD1680`](#ssd1680-spi-e-paper) | SPI | Mono1 or RGB565 | WeAct Studio 2.13-inch 250x122 monochrome and three-colour presets |
 | [`Embedded.Drivers.Displays.SSD1681`](#ssd1681-spi-three-colour-e-paper) | SPI | RGB565 | Waveshare 1.54-inch e-Paper (B) V2 preset |
@@ -722,6 +723,32 @@ The V1 panel with the Rev2.1 adapter was tested on the ESP32-P4-NANO
 at 2 MHz SPI. All four labelled swatches matched their ink colours.
 The diagnostic completed its refresh and entered deep sleep after
 20.6 seconds.
+
+### JD79661 SPI four-colour e-paper
+
+`TJD79661Config.Waveshare29G()` targets the
+[Waveshare 2.9-inch e-Paper Module (G)](https://www.waveshare.com/wiki/2.9inch_e-Paper_Module_%28G%29_Manual).
+The mechanical drawing on page 4 of the
+[panel manual](https://files.waveshare.com/wiki/2.9inch_e-Paper_Module_%28G%29.pdf)
+identifies the JD79661. The native raster is 128x296. Bind the display
+with `SetRenderTarget(frame, display)` for 296x128 landscape drawing
+at the default 90 degrees. Use `DisplayOrientation270` for the opposite mounting.
+
+The preset follows [Waveshare's standard initialization](https://raw.githubusercontent.com/waveshareteam/e-Paper/master/E-paper_Separate_Program/2.9inch_e-Paper_G/RaspberryPi_JetsonNano/c/lib/e-Paper/EPD_2in9g.c).
+It waits for BUSY high after reset, powers on and waits another 500 ms
+before polling BUSY. Graphics2D draws in RGB565. The driver packs four
+pixels per byte for a 9,472-byte transfer. Each presentation triggers
+one full refresh, waits for active-low BUSY to clear, powers off and
+enters deep sleep. Waveshare quotes 16 seconds for the standard refresh.
+
+The [static diagnostic](../tests/hardware/display/jd79661_p4_nano_bringup.bmx)
+uses SPI mode 0 at 2 MHz on the ESP32-P4-NANO with the same P1 wiring
+as the 1.54-inch (G) above. Connect VCC to 3V3, GND to GND, CLK to GPIO20,
+DIN to GPIO21, CS to GPIO22, DC to GPIO32, RST to GPIO33 and BUSY to
+GPIO5. GPIO23 remains unwired. Build with
+`bmk makeapp -r -l esp32 -board waveshare_esp32_p4_nano -heap-region psram -heap 512k tests/hardware/display/jd79661_p4_nano_bringup.bmx`.
+Check for upright text, two complete borders, black, white, yellow and
+red swatches in that order and clipped marks at both edges.
 
 ### JD79667 SPI four-colour e-paper
 
