@@ -10,7 +10,7 @@ End Rem
 Module Embedded.Drivers.Displays.SSD1683
 ?embedded
 
-Import Embedded.Drivers.Display.SSD168x
+Import Embedded.Drivers.Displays.SSD168x
 
 Type TSSD1683Config Extends TSSD168xConfig
 	Rem

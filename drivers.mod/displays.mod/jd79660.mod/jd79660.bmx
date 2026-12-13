@@ -11,7 +11,7 @@ End Rem
 Module Embedded.Drivers.Displays.JD79660
 ?embedded
 
-Import Embedded.Drivers.Display.JD7966x
+Import Embedded.Drivers.Displays.JD7966x
 
 Type TJD79660Config Extends TJD7966xConfig
 	Rem

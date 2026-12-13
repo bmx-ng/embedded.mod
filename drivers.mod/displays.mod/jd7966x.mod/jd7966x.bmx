@@ -8,7 +8,7 @@ about: Presentation converts RGB565 to black, white, yellow or red and
 performs a synchronous full refresh. The panel enters deep sleep after
 each successful refresh and retains the image.
 End Rem
-Module Embedded.Drivers.Display.JD7966x
+Module Embedded.Drivers.Displays.JD7966x
 ?embedded
 
 Import Embedded.Drivers.Display
@@ -22,6 +22,16 @@ Type TJD7966xConfig Extends TDisplayPanelConfig
 	bbdoc: Maximum wait for BUSY to clear during a full refresh, in milliseconds.
 	End Rem
 	Field refreshTimeoutMs:UInt = 60000
+
+	Rem
+	bbdoc: Wait for BUSY to clear after reset before sending the panel settings.
+	End Rem
+	Field waitAfterReset:Int
+
+	Rem
+	bbdoc: Extra settling time before polling BUSY after power-on, in milliseconds.
+	End Rem
+	Field powerOnDelayMs:UInt
 
 End Type
 
@@ -38,6 +48,8 @@ Type TJD7966xDisplay Extends TDisplay
 	Field initialization:TDisplayInitCommand[]
 	Field transfer:Byte[512]
 	Field loadBeforePower:Int
+	Field waitAfterReset:Int
+	Field powerOnDelayMs:UInt
 	Field initialized:Int
 	Field enabled:Int
 	Field errorMessage:String
@@ -55,6 +67,8 @@ Type TJD7966xDisplay Extends TDisplay
 		If chipSelectPin = dataCommandPin Or chipSelectPin = resetPin Or chipSelectPin = busyPin Or ..
 				dataCommandPin = resetPin Or dataCommandPin = busyPin Or resetPin = busyPin Then Return False
 		display.loadBeforePower = loadBeforePower
+		display.waitAfterReset = config.waitAfterReset Or loadBeforePower
+		display.powerOnDelayMs = config.powerOnDelayMs
 		display.controller = controller
 		display.chipSelectPin = chipSelectPin
 		display.dataCommandPin = dataCommandPin
@@ -138,7 +152,9 @@ Type TJD7966xDisplay Extends TDisplay
 		If format <> DisplayPixelFormatRGB565 Then Return DisplayErrorUnsupportedFormat
 		If Not ResetAndConfigure() Then Return Fail("reset or panel setup failed")
 		If loadBeforePower And Not WriteImage(pixels, stride) Then Return Fail("image transfer failed")
-		If Not Command($04) Or Not WaitIdle(5000) Then Return Fail("power-on did not complete")
+		If Not Command($04) Then Return Fail("power-on command failed")
+		If powerOnDelayMs Then SleepMilliseconds(powerOnDelayMs)
+		If Not WaitIdle(5000) Then Return Fail("power-on did not complete")
 		If (Not loadBeforePower And Not WriteImage(pixels, stride)) Or Not CommandByte($12, $00) Then
 			If GPIOGet(busyPin) Then PowerDown()
 			Return Fail("image transfer or refresh command failed")
@@ -172,8 +188,7 @@ Type TJD7966xDisplay Extends TDisplay
 		SleepMicroseconds(2000)
 		If Not GPIOPut(resetPin, True) Then Return False
 		SleepMilliseconds(200)
-		' The JD79667 requires BUSY high before initialization.
-		If loadBeforePower And Not WaitIdle(5000) Then Return False
+		If waitAfterReset And Not WaitIdle(5000) Then Return False
 		For Local entry:TDisplayInitCommand = EachIn initialization
 			If Not entry Or entry.delayMilliseconds < 0 Then Return False
 			Local parameters:Byte Ptr

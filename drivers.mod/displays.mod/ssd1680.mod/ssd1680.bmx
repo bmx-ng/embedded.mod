@@ -10,7 +10,7 @@ End Rem
 Module Embedded.Drivers.Displays.SSD1680
 ?embedded
 
-Import Embedded.Drivers.Display.SSD168x
+Import Embedded.Drivers.Displays.SSD168x
 
 Type TSSD1680Config Extends TSSD168xConfig
 	Rem
