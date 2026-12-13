@@ -3,13 +3,14 @@
 SuperStrict
 
 Rem
-bbdoc: Shared SSD168x monochrome RAM addressing, SPI transport and refresh handling.
+bbdoc: Shared SSD168x RAM addressing, SPI transport and refresh handling.
 End Rem
 Module Embedded.Drivers.Display.SSD168x
 ?embedded
 
 Import Embedded.Drivers.Display
 Import Embedded.Drivers.Display.Panel
+Import Embedded.Drivers.Display.BWR
 Import Embedded.Hardware.GPIO
 Import Embedded.Hardware.SPI
 Import Embedded.System.Time
@@ -27,6 +28,11 @@ Type TSSD168xConfig Extends TDisplayPanelConfig
 	Field partialMode:Byte = $fc
 	Field partialBorder:Int = -1
 	Field seedBothBanks:Int
+
+	Rem
+	bbdoc: Use RGB565 input and dedicate the second RAM bank to red ink.
+	End Rem
+	Field redPlane:Int
 End Type
 
 Type TSSD168xDisplay Extends TDisplay
@@ -48,6 +54,8 @@ Type TSSD168xDisplay Extends TDisplay
 	Field partialMode:Byte = $fc
 	Field partialBorder:Int = -1
 	Field seedBothBanks:Int
+	Field redPlane:Int
+	Field packedRow:Byte[]
 	Field referenceValid:Int
 	Field powered:Int
 
@@ -73,6 +81,9 @@ Type TSSD168xDisplay Extends TDisplay
 		display.displayWidth = config.width
 		display.displayHeight = config.height
 		display.refreshTimeoutMs = config.refreshTimeoutMs
+		If config.redPlane And config.partialUpdates Then Return False
+		display.redPlane = config.redPlane
+		If config.redPlane Then display.packedRow = New Byte[(config.width + 7) / 8]
 		display.partialUpdates = config.partialUpdates
 		display.partialMode = config.partialMode
 		display.partialBorder = config.partialBorder
@@ -107,6 +118,7 @@ Type TSSD168xDisplay Extends TDisplay
 	End Method
 
 	Method PreferredPixelFormat:Int() Override
+		If redPlane Then Return DisplayPixelFormatRGB565
 		Return DisplayPixelFormatMono1
 	End Method
 
@@ -135,10 +147,10 @@ Type TSSD168xDisplay Extends TDisplay
 	End Method
 
 	Rem
-	bbdoc: Presents a physical rectangle from a complete Mono1 raster.
+	bbdoc: Presents a physical rectangle from a complete raster.
 	param: Pointer to the complete raster.
 	param: Row stride in bytes.
-	param: Pixel format, which must be DisplayPixelFormatMono1.
+	param: Mono1 for monochrome panels or RGB565 for three-colour panels.
 	param: Requested left edge.
 	param: Requested top edge.
 	param: Requested width.
@@ -151,7 +163,8 @@ Type TSSD168xDisplay Extends TDisplay
 		errorMessage = ""
 		If Not initialized Or Not enabled Or Not pixels Or stride < (displayWidth + 7) / 8 Or ..
 				width <= 0 Or height <= 0 Then Return DisplayErrorInvalidArgument
-		If format <> DisplayPixelFormatMono1 Then Return DisplayErrorUnsupportedFormat
+		If format <> PreferredPixelFormat() Then Return DisplayErrorUnsupportedFormat
+		If redPlane And stride < displayWidth * 2 Then Return DisplayErrorInvalidArgument
 		Local x0:Int = Max(0, x)
 		Local y0:Int = Max(0, y)
 		Local x1:Int = Int(Min(Long(displayWidth), Long(x) + width))
@@ -180,9 +193,9 @@ Type TSSD168xDisplay Extends TDisplay
 		Local rowBytes:Int = lastByte - firstByte + 1
 		If Not WriteImage($24, start, stride, firstByte, y0, rowBytes, y1 - y0) Then Return Fail("image transfer failed")
 
-		' Seed the previous image before the first differential session.
-		If partialUpdates And seedBothBanks And Not differential Then
-			If Not WriteImage($26, start, stride, firstByte, y0, rowBytes, y1 - y0) Then Return Fail("initial reference failed")
+		' Bank $26 stores either the red image or a monochrome reference.
+		If redPlane Or (partialUpdates And seedBothBanks And Not differential) Then
+			If Not WriteImage($26, start, stride, firstByte, y0, rowBytes, y1 - y0) Then Return Fail("second RAM bank transfer failed")
 		End If
 
 		Local mode:Byte = $f7
@@ -272,7 +285,24 @@ Type TSSD168xDisplay Extends TDisplay
 		' Mono1 already matches RAM: 1 is white, leftmost pixel in bit 7.
 		Local ok:Int = True
 		For Local y:Int = 0 Until rowCount
-			If SPIWriteBlocking(controller, pixels + Size_T(y) * stride, rowBytes) <> rowBytes Then
+			Local source:Byte Ptr = pixels + Size_T(y) * stride
+			If redPlane Then
+				' Full rows only. Pad the last byte with white, without reading past the raster.
+				For Local i:Int = 0 Until rowBytes
+					Local packed:Int = 0
+					For Local bit:Int = 0 Until 8
+						Local ink:Int = 1
+						If i * 8 + bit < displayWidth Then
+							ink = BWRPaletteIndex(source)
+							source :+ 2
+						End If
+						If (bank = $24 And ink = 1) Or (bank = $26 And ink = 2) Then packed :| $80 Shr bit
+					Next
+					packedRow[i] = Byte(packed)
+				Next
+				source = Varptr packedRow[0]
+			End If
+			If SPIWriteBlocking(controller, source, rowBytes) <> rowBytes Then
 				ok = False
 				Exit
 			End If
@@ -314,8 +344,15 @@ Type TSSD168xDisplay Extends TDisplay
 			SleepMilliseconds(20)
 		End If
 		While GPIOGet(busyPin)
-			If MonotonicMilliseconds() - started >= timeout Then Return False
-			SleepMilliseconds(10)
+			Local elapsed:ULong = MonotonicMilliseconds() - started
+			If elapsed >= timeout Then Return False
+			' At 100 Hz the ESP32 runtime busy-waits for 10 ms sleeps.
+			' Let the idle task run during long refreshes without slowing short updates.
+			If elapsed >= 1000 Then
+				SleepMilliseconds(25)
+			Else
+				SleepMilliseconds(10)
+			End If
 		Wend
 		Return True
 	End Method

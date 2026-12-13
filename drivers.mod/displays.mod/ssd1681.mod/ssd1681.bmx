@@ -13,6 +13,7 @@ Module Embedded.Drivers.Displays.SSD1681
 
 Import Embedded.Drivers.Display
 Import Embedded.Drivers.Display.Panel
+Import Embedded.Drivers.Display.BWR
 Import Embedded.Hardware.GPIO
 Import Embedded.Hardware.SPI
 Import Embedded.System.Time
@@ -232,7 +233,7 @@ Type TSSD1681Display Extends TDisplay
 			For Local x:Int = 0 Until displayWidth Step 8
 				Local packed:Int
 				For Local bit:Int = 0 Until 8
-					Local color:Byte = PaletteIndex(source)
+					Local color:Byte = BWRPaletteIndex(source)
 					If (redPlane And color = 2) Or (Not redPlane And color <> 0) Then packed :| $80 Shr bit
 					source :+ 2
 				Next
@@ -297,18 +298,4 @@ Type TSSD1681Display Extends TDisplay
 		Return DisplayErrorGeneric
 	End Method
 End Type
-
-Private
-Function PaletteIndex:Byte(source:Byte Ptr)
-	Local rgb:Int = Int(source[0]) | (Int(source[1]) Shl 8)
-	Local r:Int = ((rgb Shr 11) & 31) * 255 / 31
-	Local g:Int = ((rgb Shr 5) & 63) * 255 / 63
-	Local b:Int = (rgb & 31) * 255 / 31
-	' Maximize the decrease in squared distance relative to black.
-	Local redScore:Int = 2 * r - 255
-	Local whiteScore:Int = redScore + 2 * g - 255 + 2 * b - 255
-	If whiteScore > 0 And whiteScore >= redScore Then Return 1
-	If redScore > 0 Then Return 2
-	Return 0
-End Function
 ?
