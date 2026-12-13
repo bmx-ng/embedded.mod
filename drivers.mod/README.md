@@ -43,6 +43,11 @@ Write-only SPI displays do not need a MISO connection. Pass
 On ESP32 and nRF52, the fixtures supply a free receive GPIO and leave it
 unwired.
 
+Controller families live alongside their drivers in `Embedded.Drivers.Displays`.
+JD79660, JD79661 and JD79667 share `Embedded.Drivers.Displays.JD7966x`.
+SSD1680 and SSD1683 share `Embedded.Drivers.Displays.SSD168x`.
+Applications can continue importing the individual controller modules.
+
 ## Driver catalogue
 
 This table covers framebuffer-based displays. For the Waveshare LCD1602,

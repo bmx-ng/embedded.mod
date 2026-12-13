@@ -8,7 +8,7 @@ about: Presentation converts RGB565 to black, white, yellow or red and
 performs a synchronous full refresh. The panel enters deep sleep after
 each successful refresh and retains the image.
 End Rem
-Module Embedded.Drivers.Display.JD7966x
+Module Embedded.Drivers.Displays.JD7966x
 ?embedded
 
 Import Embedded.Drivers.Display

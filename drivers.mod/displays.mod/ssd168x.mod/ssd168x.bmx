@@ -5,7 +5,7 @@ SuperStrict
 Rem
 bbdoc: Shared SSD168x RAM addressing, SPI transport and refresh handling.
 End Rem
-Module Embedded.Drivers.Display.SSD168x
+Module Embedded.Drivers.Displays.SSD168x
 ?embedded
 
 Import Embedded.Drivers.Display
